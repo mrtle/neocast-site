@@ -7,6 +7,16 @@ export const sleep = ms => new Promise(r => setTimeout(r, motion ? ms : Math.min
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 // a pause that is for reading, so it stays the same with reduced motion
 export const wait = ms => new Promise(r => setTimeout(r, ms));
+// Counting (Dec 9 2026): the pages name their moments (a game started, a card shared) and pass them here. Nothing
+// is counted, and nothing is sent anywhere, until a counter is added to the site (ANALYTICS in source/build.py):
+// this only hands the name to a counter that is already on the page. Names and small labels only, never answers.
+export function count(name, props) {
+  try {
+    if (window.umami?.track) window.umami.track(name, props);
+    else if (typeof window.plausible === 'function') window.plausible(name, props ? { props } : undefined);
+    else if (window.goatcounter?.count) window.goatcounter.count({ path: 'event/' + name, title: name, event: true });
+  } catch (e) {}
+}
 // the person's device, quietly (weak evidence only): the same read the game takes
 export function readMeta() {
   const ua = navigator.userAgent || '', now = new Date();
@@ -192,8 +202,10 @@ export async function drawCard(spec) {
 
 // ---------------------------------------------------------------- the share sheet: the picture, then share, save, copy
 export async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { return false; } }
-export function openSheet({ title = 'Share your card', make, name = 'neocast.png', text = '', url = '', note = '', onDone }) {
-  const back = document.activeElement;
+export function openSheet({ title = 'Share your card', make, name = 'neocast.png', text = '', url = '', note = '', onDone: done }) {
+  const back = document.activeElement, card = name.replace(/\.png$/, '');
+  const onDone = how => { count('card_share', { card, how }); done?.(how); };
+  count('card_open', { card });
   const wrap = el('div', 'nc-sheet'); wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', title); wrap.dataset.sheet = '';
   const panel = el('div', 'nc-sheet-in');
   const x = el('button', 'nc-sheet-x'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -216,11 +228,11 @@ export function openSheet({ title = 'Share your card', make, name = 'neocast.png
     let can = false; try { can = !!navigator.canShare && navigator.canShare({ files: [file] }); } catch (e) {}
     if (can) {
       const sh = btn('btn pri', 'Share'); sh.dataset.sheetShare = '';
-      sh.onclick = async () => { try { await navigator.share({ files: [file], text: full }); onDone?.('share'); } catch (e) { if (e?.name !== 'AbortError') say(sh, 'Couldn’t share'); } };
+      sh.onclick = async () => { try { await navigator.share({ files: [file], text: full }); onDone('share'); } catch (e) { if (e?.name !== 'AbortError') say(sh, 'Couldn’t share'); } };
     }
     const sv = btn(can ? 'btn' : 'btn pri', 'Save image'); sv.dataset.sheetSave = '';
-    sv.onclick = () => { const a = document.createElement('a'); a.href = blobUrl; a.download = name; document.body.append(a); a.click(); a.remove(); say(sv, 'Saved'); onDone?.('save'); };
-    if (url) { const cp = btn('btn', 'Copy link'); cp.dataset.sheetCopy = ''; cp.onclick = async () => { if (await copyText(url)) { say(cp, 'Link copied'); onDone?.('copy'); } else fine.textContent = url; }; }
+    sv.onclick = () => { const a = document.createElement('a'); a.href = blobUrl; a.download = name; document.body.append(a); a.click(); a.remove(); say(sv, 'Saved'); onDone('save'); };
+    if (url) { const cp = btn('btn', 'Copy link'); cp.dataset.sheetCopy = ''; cp.onclick = async () => { if (await copyText(url)) { say(cp, 'Link copied'); onDone('copy'); } else fine.textContent = url; }; }
     (act.querySelector('button') || x).focus({ preventScroll: true });
   }).catch(() => { pv.replaceChildren(el('p', 'pl-fine', 'The picture couldn’t be drawn here.')); if (url) { const cp = btn('btn pri', 'Copy link'); cp.onclick = async () => { if (await copyText(url)) say(cp, 'Link copied'); else fine.textContent = url; }; } });
   return { close };

@@ -52,6 +52,20 @@ TEXT = {  # this site -> (Vedant's repo, transform)
     # the account app replays saved games with the same engine and bank (apps/sesh/web/src/life/merge.ts)
     'assets/play/engine.mjs#sesh': (SESH_PLAY / 'engine.mjs', None), 'assets/play/bank.json#sesh': (SESH_PLAY / 'bank.json', None),
 }
+# Dec 9 2026 (evening): the reading pages under /play/ (a page per app, the game's types, founding members), their
+# stylesheet and what builds them. The pages are generated (source/pages.py from source/data/connect-pages.json), so
+# the copy also drops pages whose app has left the catalog.
+TEXT.update({
+    'assets/play/pages.css': (A / 'public/assets/play/pages.css', None),
+    'source/pages.py': (A / 'site-source/pages.py', None),
+    'source/data/make_connect_pages.py': (A / 'site-source/data/make_connect_pages.py', None),
+    'source/data/connect-pages.json': (A / 'site-source/data/connect-pages.json', None),
+})
+PAGES = sorted((S / 'play/connect').rglob('index.html')) + sorted((S / 'play/types').rglob('index.html')) + [S / 'play/founding/index.html']
+for f in PAGES:
+    rel = f.relative_to(S); TEXT[str(rel)] = (A / 'public' / rel, None)
+# pages in the copy that this site no longer has
+STALE = [f for d in ('connect', 'types') if (A / 'public/play' / d).is_dir() for f in sorted((A / 'public/play' / d).rglob('index.html')) if not (S / 'play' / f.relative_to(A / 'public/play')).exists()]
 BINARY = [(f, A / 'public/assets/play/sfx' / f.name) for f in sorted((S / 'assets/play/sfx').glob('*.mp3'))]
 # the game's pictures (Fluent 3D emoji): new questions bring new ones (Nov 19)
 BINARY += [(f, A / 'public/assets/play/e' / f.name) for f in sorted((S / 'assets/play/e').glob('*.webp'))]
@@ -65,11 +79,16 @@ def want(src, f):
 if not CHECK_ONLY:
     for src, (dst, f) in TEXT.items():
         dst.parent.mkdir(parents=True, exist_ok=True); dst.write_text(want(src, f))
+    for f in STALE:
+        f.unlink()
+        if not any(f.parent.iterdir()): f.parent.rmdir()
+    STALE = []
     for src, dst in BINARY:
         dst.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(src, dst)
 
 bad = [str(dst.relative_to(V)) for src, (dst, f) in TEXT.items() if not dst.exists() or dst.read_text() != want(src, f)]
 bad += [str(dst.relative_to(V)) for src, dst in BINARY if not dst.exists() or dst.read_bytes() != src.read_bytes()]
+bad += [str(f.relative_to(V)) + ' (no longer on the site)' for f in STALE]
 print(f'{"checked" if CHECK_ONLY else "synced"} {len(TEXT) + len(BINARY)} files into {V.name}:', 'all match' if not bad else f'{len(bad)} differ')
 for b in bad: print('  differs:', b)
 sys.exit(1 if bad else 0)

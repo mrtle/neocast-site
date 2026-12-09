@@ -1459,7 +1459,7 @@ export function createEngine(bank) {
   // ---------------------------------------------------------------- a first pick (Dec 9 2026)
   // One thing they haven't told me about that the map says is theirs, with the reason in their own answers. It reads
   // the state and logs nothing, so saved games replay exactly as before. o.areas keeps it to some parts of life (the
-  // pick for two friends), o.min is how sure it has to be.
+  // pick for two friends), o.min is how sure it has to be, o.skip leaves some things out (what another card shows).
   const PICK_VERB = { show: 'Watch', movie: 'Watch', game: 'Play', book: 'Read', podcast: 'Listen to', place: 'Go to', activity: 'Try' };
   let _blank = null;
   function firstPick(S, o = {}) {
@@ -1470,6 +1470,7 @@ export function createEngine(bank) {
       if (!PICK_VERB[it.kind] || !it.img || S.items[it.id] || covered(S, it.id)) continue;
       if (S.asked.has('react:' + it.id) || S.asked.has(`guess:item:${it.id}`) || S.asked.has(`guess:not:${it.id}`)) continue;
       if (o.areas && !o.areas.includes(it.area)) continue;
+      if (o.skip && o.skip.includes(it.id)) continue;
       if (ageFit(S, it.fx.g) < .5) continue;
       const p = predictItem(S, it.id), p0 = predictItem(_blank, it.id);
       if (p < (o.min ?? .5)) continue;

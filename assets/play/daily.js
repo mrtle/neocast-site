@@ -2,8 +2,8 @@
 // sealed before the answer, then a streak, a running score and a line to share that gives nothing away. The questions
 // are the game's own; if the life map game was played on this device its map makes the call (read only), otherwise
 // the call starts from what the device and the odds say. Everything stays in this browser.
-import { $, el, sleep, motion, tint, store, makeSound, copyText, dayOf, readMeta } from './kit.mjs?v=a9d42de6';
-import { createEngine } from './engine.mjs?v=82fc752b';
+import { $, el, sleep, motion, tint, store, makeSound, copyText, dayOf, readMeta, count } from './kit.mjs?v=042d5d4f';
+import { createEngine } from './engine.mjs?v=683ef4a8';
 
 const D = JSON.parse($('#solo-data').textContent);
 const KEY = 'neocast.daily.v1', GAME = 'neocast.play.v1', DAY0 = new Date(2026, 11, 9).getTime();
@@ -86,7 +86,7 @@ async function show() {
     const y = dayOf(Date.now() - 864e5), rec = { id, pick: v, call: call.v, hit: v === call.v, p: +call.p.toFixed(2), why: call.why || '' };
     st.streak = st.last === y ? st.streak + 1 : st.last === today() ? st.streak : 1; st.last = today(); st.days[today()] = rec;
     const keys = Object.keys(st.days).sort(); if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete st.days[k];
-    store.set(KEY, st);
+    store.set(KEY, st); count('daily_play', { hit: rec.hit ? 1 : 0, streak: st.streak });
     nodes[v].classList.add('sel'); await sleep(260);
     sfx(rec.hit ? 'hit' : 'miss'); try { navigator.vibrate?.(rec.hit ? [12, 40, 18] : 20); } catch (e) {}
     reveal(rec, true);
@@ -113,7 +113,7 @@ function results(host) {
   const act = el('div', 'pl-actions');
   const sh = el('button', 'btn pri xl'); sh.type = 'button'; sh.dataset.share = ''; sh.append(el('span', null, 'Share'));
   sh.onclick = async () => {
-    const text = shareLine(); sfx('tap2');
+    const text = shareLine(); sfx('tap2'); count('daily_share');
     if (matchMedia('(pointer:coarse)').matches && navigator.share) { try { await navigator.share({ text: text + '\n' + LINK }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
     const l = sh.firstChild; if (await copyText(text + '\n' + LINK)) { l.textContent = 'Copied'; setTimeout(() => { l.textContent = 'Share'; }, 2200); } else fine.textContent = text.replace(/\n/g, ' ') + ' ' + LINK;
   };

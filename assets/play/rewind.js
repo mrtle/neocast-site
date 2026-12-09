@@ -2,7 +2,7 @@
 // answers; three cards to keep; one call about 2027 that opens on January 1. Everything is made from the answers
 // given here and stays in this browser. Nothing is sent anywhere. If the life map game was played on this device, its
 // map sharpens the calls (read only).
-import { $, el, sleep, wait, motion, heading, tint, store, makeSound, drawCard, openSheet } from './kit.mjs?v=a9d42de6';
+import { $, el, sleep, wait, motion, heading, tint, store, makeSound, drawCard, openSheet, count } from './kit.mjs?v=042d5d4f';
 
 const D = JSON.parse($('#solo-data').textContent);
 const KEY = 'neocast.rewind.2026', GAME = 'neocast.play.v1';
@@ -148,6 +148,7 @@ function next() {
     if (kind === 'word' && !R.word) return showWord(all.indexOf(s));
   }
   R.done = true; R.at = R.at || Date.now(); save();
+  count('rewind_finish', { called: R.calls.h, of: R.calls.n });
   return showResult(true);
 }
 
@@ -160,7 +161,7 @@ async function showIntro() {
     const facts = el('div', 'facts'); ['About a minute', 'Nothing to connect', 'Stays on this device'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
     const act = el('div', 'pl-actions'), go = el('button', 'btn pri xl'); go.type = 'button'; go.dataset.go = '';
     go.innerHTML = 'Rewind<svg class="arw" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
-    go.onclick = () => { sfx('start'); next(); }; act.append(go); b.append(act);
+    go.onclick = () => { sfx('start'); count('rewind_start'); next(); }; act.append(go); b.append(act);
   });
   keyFn = k => { if (k === 'Enter') { stage.querySelector('[data-go]')?.click(); return true; } };
 }

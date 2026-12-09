@@ -3,8 +3,8 @@
 // or sign in and it joins the map already there) → the Neocast app saves it and opens the map. "Save & start" works
 // at any point; after the core it goes on forever (infinite mode), with a small reward for ten answers a day.
 // Progress lives in this browser (localStorage) until it's saved; a link from the app (#continue=…) picks it up again.
-import { createEngine } from './engine.mjs?v=82fc752b';
-import { drawCard, openSheet } from './kit.mjs?v=a9d42de6';
+import { createEngine } from './engine.mjs?v=683ef4a8';
+import { drawCard, openSheet, count } from './kit.mjs?v=042d5d4f';
 
 const doc = document.documentElement, motion = doc.classList.contains('motion');
 const D = JSON.parse(document.getElementById('play-data').textContent);
@@ -508,6 +508,13 @@ async function undo() {
   saveLocal();
   // an app the undone answer put on the map comes off it
   if (E.status(S).appsOn.join() !== appsBefore) mountMap(true);
+  // an answer given on the reveal's pick: the pick is back where it was, with its three answers
+  if (pickSlot?.m.isConnected && pickSlot.done.at(-1) === u.entry.c) {
+    pickSlot.done.pop();
+    const fp = E.firstPick(S, { skip: pickSlot.skip }); if (fp) paintPick(fp); else pickSlot.m.remove();
+    busy = false; updateMap(); undoButton(true); fit();
+    return;
+  }
   // the very card that was answered (a guess keeps its "I'm 86% sure" and its tier); after a reload, rebuilt from its id
   // Nov 5: with the answer it had, so it can be adjusted instead of redone from scratch
   const card = shown.get(u.entry.c) || u.card;
@@ -999,8 +1006,10 @@ async function showReading(r) {
 function wordsOf(text, offset = 0) {
   return text.split(' ').flatMap((w, i, a) => { const m = el('span', 'w'), wi = el('span', 'wi', w); wi.style.setProperty('--i', i + offset); m.append(wi); return i < a.length - 1 ? [m, document.createTextNode(' ')] : [m]; });
 }
+let revealCounted = false;
 async function showReveal(ended) {
   cur = null; sfx('reveal');
+  if (!revealCounted && S.coreDone) { revealCounted = true; count('game_finish', { answers: S.answers, friend: pal ? 1 : 0 }); }
   mountMap(true);
   lastLane = null;
   const P = E.profile(S);
@@ -1023,7 +1032,7 @@ async function showReveal(ended) {
       row.append(el('span', 'rk', String(i + 1)), pic('glyph/' + area.g), tx, el('span', 'pc', Math.round(a.score * 100) + '%'));
       rw.append(row);
     });
-    const side = el('div', 'side');
+    const side = el('div', 'side'); let forTwoId = null;
     const st = el('div', 'stamps'); st.style.margin = '0';
     st.append(el('span', null, P.archetype.name.replace(/^The /, '')));
     P.traits.filter(x => Math.abs(x.v) > .4).slice(0, 2).forEach(x => st.append(el('span', 'w2', x.label)));
@@ -1039,18 +1048,14 @@ async function showReveal(ended) {
       if (M.them.length) lines.append(el('li', null, `They’re more into ${list(M.them.slice(0, 2))} than you.`));
       if (!M.both.length && !M.same) lines.append(el('li', null, 'Different lives. Plenty to show each other.'));
       m.append(lines);
-      if (M.forTwo) { const ft = el('p', 'pal-for'), tx = el('span'); ft.dataset.forTwo = ''; tx.append('For you two: ', el('b', null, M.forTwo.n), `. You both stand out on ${M.forTwo.areaName}.`); ft.append(pic(M.forTwo.img), tx); m.append(ft); }
+      if (M.forTwo) { const ft = el('p', 'pal-for'), tx = el('span'); ft.dataset.forTwo = ''; tx.append('For you two: ', el('b', null, M.forTwo.n), `. You both stand out on ${M.forTwo.areaName}.`); ft.append(pic(M.forTwo.img), tx); m.append(ft); forTwoId = M.forTwo.id; }
       side.append(m);
     }
     // a first pick (Dec 9): one thing they haven't told me about that the map says is theirs, and why
-    const fp = E.firstPick(S);
-    if (fp) {
-      // no percentage here: in simulation the engine's number for a single thing runs about ten points high, so the
-      // card gives the reason and leaves the score out
-      const m = el('div', 'glass mini pick-m'), r = el('div', 'pick-r'), tx = el('div'); m.dataset.pick = '';
-      tx.append(el('small', null, `${fp.verb} · ${fp.areaName}`), el('b', null, fp.n));
-      r.append(pic(fp.img), tx); m.append(el('h4', null, 'Your first pick'), r, el('p', null, fp.why)); side.append(m);
-    }
+    // (never the thing the friend card already shows for the two of them)
+    const skip = forTwoId ? [forTwoId] : null, fp = E.firstPick(S, { skip });
+    pickSlot = null;
+    if (fp) { const m = el('div', 'glass mini pick-m'); m.dataset.pick = ''; side.append(m); pickSlot = { m, done: [], skip }; paintPick(fp); }
     // the envelope (Nov 26): my first impression, sealed when the first chapter ended; they open it themselves
     const imp = E.impression(S);
     if (imp) {
@@ -1094,6 +1099,50 @@ async function showReveal(ended) {
   if (motion) { const r = panel.getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); }
   updateMap(); undoButton(true);
 }
+// The pick on the reveal (Dec 9). No percentage: in simulation the engine's number for a single thing runs about ten
+// points high, so the card gives the reason and leaves the score out. One tap says how it landed, in the thing's own
+// answers from the bank ("Haven’t seen it, I’d watch" → "I’d watch"), and it is logged as that answer to that thing:
+// it saves, replays and undoes like any other. Up to three picks a visit; each one reads the answers before it.
+let pickSlot = null;
+const PICK_MAX = 3;
+const PICK_SAID = { love: 'Knew it. That one’s yours.', want: 'Good. I’ll remember you’d try it.', pass: 'Noted. I won’t pick it again.', nope: 'Noted. I won’t pick it again.' };
+function pickAnswers(kind) {
+  const opts = bank.answers[kind] || bank.answers.thing, by = v => opts.find(o => o.value === v);
+  const short = t => { const x = t.includes(', ') ? t.slice(t.indexOf(', ') + 2) : t; return x[0].toUpperCase() + x.slice(1); };
+  const yes = by('love'), want = by('want'), no = by('pass') || by('nope');
+  return [yes && { value: 'love', label: yes.label }, want && { value: 'want', label: short(want.label) }, no && { value: no.value, label: short(no.label) }].filter(Boolean);
+}
+function paintPick(fp) {
+  const { m, done } = pickSlot, r = el('div', 'pick-r'), tx = el('div'), why = el('p', null, fp.why), row = el('div', 'pick-a');
+  tx.append(el('small', null, `${fp.verb} · ${fp.areaName}`), el('b', null, fp.n));
+  r.append(pic(fp.img), tx);
+  for (const o of pickAnswers(fp.kind)) {
+    const bt = el('button', 'pick-b', o.label); bt.type = 'button'; bt.dataset.pickAns = o.value;
+    bt.onclick = () => pickAnswer(fp, o.value, why, row);
+    row.append(bt);
+  }
+  m.replaceChildren(el('h4', null, done.length ? 'Another pick' : 'Your first pick'), r, why, row);
+}
+function pickAnswer(fp, value, why, row) {
+  if (busy || !pickSlot?.m.isConnected) return;
+  const card = E.cardFor(S, 'react:' + fp.id); if (!card) return;
+  // no timing with it: they were reading the screen, not weighing this one (so it never turns into a "you took a while")
+  E.answer(S, card, value, { ms: 0, at: Math.round(performance.now() - (window.__playT0 || 0)) });
+  if (S.coreDone) countToday(dayKey(card.id));
+  saveLocal(); pickSlot.done.push(card.id);
+  sfx(value === 'love' ? 'hit' : value === 'want' ? 'tap2' : 'meh');
+  if (value === 'love') { const b = pickSlot.m.getBoundingClientRect(); rings(b.left + b.width / 2, b.top + b.height / 2); buzz([14, 50, 22]); }
+  why.textContent = PICK_SAID[value] || PICK_SAID.pass; why.classList.add('said'); why.dataset.pickSaid = value;
+  const next = pickSlot.done.length < PICK_MAX ? E.firstPick(S, { skip: pickSlot.skip }) : null;
+  row.replaceChildren();
+  if (next) {
+    const bt = el('button', 'pick-b again', 'Another pick'); bt.type = 'button'; bt.dataset.pickNext = '';
+    bt.onclick = () => { if (busy || !pickSlot?.m.isConnected) return; sfx('card'); paintPick(next); fit(); };
+    row.append(bt);
+  } else row.remove();
+  updateMap([fp.area]); undoButton(true); fit();
+  count('pick_answer', { value, n: pickSlot.done.length });
+}
 // Save (Martin, Oct 29): no switches to flip. They agreed by playing; anything can be forgotten later in the account.
 async function showFinish() {
   cur = null; keyHandler = null;
@@ -1132,6 +1181,8 @@ async function showFinish() {
     const fine2 = el('p', 'pl-fine pal-note');
     pc.onclick = () => sharePal();
     more.append(pc, dl, ai); b.append(more, fine2);
+    // Dec 9: an account made by the date keeps the founding price when paid plans open (the terms are on the page)
+    if (!me && D.founding && Date.now() < Date.parse(D.founding.until)) { const fd = el('p', 'pl-fine fd-line'), a = el('a', null, 'What that means'); fd.dataset.founding = ''; a.href = '/play/founding/'; fd.append(`Create your account by ${D.founding.by} and you’re a founding member. `, a); b.append(fd); }
     const first = firstName(me);
     b.append(el('p', 'pl-fine', me
       ? `You’re signed in${first ? ' as ' + first : ''}. These answers join the map on your account. You can download or forget everything any time.`
@@ -1146,6 +1197,7 @@ function download() {
 // the hand-off to the app: it signs the person up (or in), saves this to their account (joining a map already there)
 // and opens the map
 function handoff(auth) {
+  count('save_click', { how: auth, answers: S.answers });
   savedCards = S.answers; savedAtMs = Date.now(); saveLocal();
   const payload = {
     v: 1, savedAt: Date.now(), bank: bank.v,
@@ -1189,7 +1241,7 @@ async function intro(resume) {
     const facts = el('div', 'facts'); ['About ten minutes', 'Save and start any time', pal ? 'Compare at the end' : 'Private to your account'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
     const act = el('div', 'pl-actions');
     const go = el('button', 'btn pri xl', 'Try me'); go.type = 'button'; go.innerHTML = 'Try me<svg class="arw" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
-    go.onclick = () => { window.__playT0 = performance.now(); sfx('start'); advance(); };
+    go.onclick = () => { window.__playT0 = performance.now(); sfx('start'); count('game_start', { friend: pal ? 1 : 0 }); advance(); };
     act.append(go); b.append(act);
     // Dec 9: two short ways in for someone without ten minutes
     if (!pal) {
@@ -1224,7 +1276,7 @@ function startOver() {
   if (busy) return;
   clearLocal();
   S = E.session({ seed: (Math.random() * 1e9) | 0, meta: readMeta() });
-  savedCards = 0; savedAtMs = 0; lastLane = null; shown.clear();
+  savedCards = 0; savedAtMs = 0; lastLane = null; shown.clear(); revealCounted = false;
   updateMap(); mountMap(true);
   intro(null);
 }
@@ -1233,7 +1285,7 @@ async function boot() {
   bank = await r.json();
   for (const c of bank.credits || []) credits.set(c.id, c);
   E = createEngine(bank);
-  pal = readPal();
+  pal = readPal(); if (pal) count('friend_open');
   const cont = readContinue(), local = cont ? null : readLocal();
   const meta = readMeta();
   if (cont) {

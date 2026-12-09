@@ -17,6 +17,20 @@ apps = data['apps']
 grid = data.get('grid') or {'cols': 8, 'cell': 256, 'gut': 6, 'size': 2048}   # app atlas layout
 n_atl = max(a['cell'] for a in apps) // (grid['cols'] ** 2) + 1
 def ver(path): return path + '?v=' + hashlib.sha256((R / path).read_bytes()).hexdigest()[:8]
+
+# Counting (Dec 9 2026). The pages name their moments (count('rewind_finish') and so on, assets/play/kit.mjs; the
+# reading pages' buttons carry data-umami-event). None of it does or sends anything until a cookieless analytics
+# script is on the page. To turn counting on, paste that service's one script tag here (Umami, Plausible or
+# GoatCounter all work with the calls as written) and rebuild; every page gets it before </head>.
+# Before turning it on, read the pages' own promises ("Nothing else leaves this device", "It stays on this device"):
+# a counter sends the name of a moment, never an answer, and the pages should say so once it does.
+ANALYTICS = ''
+# Founding members (Dec 9 2026, drafted from the research; Martin has not set these in his own words). Paid plans are
+# not open and nothing is charged: an account made by the date keeps the founding price when they open. The game's
+# Save screen and /play/founding/ both read these.
+# 'until' is the end of that day in Pacific time; after it the Save screen drops its line and the page says the window closed.
+FOUNDING = {'price': 39, 'plus': 59, 'together': 99, 'by': 'January 31, 2027', 'by_short': 'January 31', 'until': '2027-02-01T08:00:00Z'}
+def counted(t): return t.replace('</head>', ANALYTICS + '\n</head>', 1) if ANALYTICS else t
 mapdata = {
     'cats': [{'k': c['k'], 'name': c['name'], 'g': c.get('g', i)} for i, c in enumerate(cats)],
     'apps': [{'k': a['key'], 'cat': a['cat'], 'cell': a['cell'], 'color': a.get('color', '#ffffff')} for a in apps],
@@ -42,7 +56,7 @@ v = {n: hashlib.sha256((R / 'assets' / n).read_bytes()).hexdigest()[:8] for n in
 for n, h in v.items():
     assert f'assets/{n}"' in out, n
     out = out.replace(f'assets/{n}"', f'assets/{n}?v={h}"')
-(R / 'index.html').write_text(out)
+(R / 'index.html').write_text(counted(out))
 p404 = R / '404.html'
 t404 = p404.read_text()
 for n in ('site.css', 'cursor.js'):
@@ -71,6 +85,7 @@ playdata = {
     'sfx': {f.stem: '/' + ver('assets/play/sfx/' + f.name) for f in sorted((R / 'assets/play/sfx').glob('*.mp3'))},
     # the account accepts wish answers, blockers and fact labels (Vedant's main 12e87bc/c9c0143, live Oct 29 2026)
     'v2': os.environ.get('PLAY_V2', '1') == '1',
+    'founding': {'by': FOUNDING['by_short'], 'until': FOUNDING['until']},
 }
 psrc = (S / 'play.src.html').read_text()
 assert '<!--PLAY_DATA-->' in psrc
@@ -79,7 +94,7 @@ for n in ('site.css', 'play/play.css', 'play/play.js'):
     assert f'/assets/{n}"' in pout, n
     pout = pout.replace(f'/assets/{n}"', f'/assets/{n}?v={h8("assets/" + n)}"')
 (R / 'play').mkdir(exist_ok=True)
-(R / 'play' / 'index.html').write_text(pout)
+(R / 'play' / 'index.html').write_text(counted(pout))
 print('built play/index.html', len(pout), 'bytes')
 
 # image credits for the game: the artwork's sources and the Fluent emoji licence
@@ -130,7 +145,7 @@ for name, f in SOLO.items():
         assert f'/assets/{n}"' in out2, n
         out2 = out2.replace(f'/assets/{n}"', f'/assets/{n}?v={h8("assets/" + n)}"')
     (R / 'play' / name).mkdir(parents=True, exist_ok=True)
-    (R / 'play' / name / 'index.html').write_text(out2)
+    (R / 'play' / name / 'index.html').write_text(counted(out2))
     # the short address: a page that forwards, with the same preview for links people share
     stub = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(f['TITLE'])}</title>
 <link rel="canonical" href="{canon}"><meta property="og:site_name" content="Neocast"><meta property="og:title" content="{html.escape(f['OG_TITLE'], quote=True)}"><meta property="og:description" content="{html.escape(f['OG_DESC'], quote=True)}"><meta property="og:url" content="{canon}"><meta property="og:image" content="{f['OG_IMG']}"><meta name="twitter:card" content="summary_large_image">
@@ -140,6 +155,8 @@ for name, f in SOLO.items():
     (R / name).mkdir(exist_ok=True)
     (R / name / 'index.html').write_text(stub)
     print('built', f'play/{name}/index.html', len(out2), 'bytes, and', f'{name}/index.html')
+# ---------- the reading pages (Dec 9 2026): a page per app, the game's types, founding members ----------
+exec(compile((S / 'pages.py').read_text(), str(S / 'pages.py'), 'exec'))
 (R / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-    + ''.join(f'  <url><loc>https://neocast.us{u}</loc></url>\n' for u in ('/', '/play/rewind/', '/play/daily/')) + '</urlset>\n')
+    + ''.join(f'  <url><loc>https://neocast.us{u}</loc></url>\n' for u in ['/', '/play/rewind/', '/play/daily/'] + SITEMAP) + '</urlset>\n')
 (R / 'robots.txt').write_text('User-agent: *\nAllow: /\n\nSitemap: https://neocast.us/sitemap.xml\n')
