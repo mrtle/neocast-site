@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title><!--TITLE--></title>
+<meta name="description" content="<!--DESC-->">
+<link rel="canonical" href="<!--CANON-->">
+<meta property="og:site_name" content="Neocast">
+<meta property="og:title" content="<!--OG_TITLE-->">
+<meta property="og:description" content="<!--OG_DESC-->">
+<meta property="og:url" content="<!--CANON-->">
+<meta property="og:image" content="<!--OG_IMG-->">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F6F3F0">
+<link rel="icon" href="/favicon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script>(function(d){d.classList.add('js');try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)d.classList.add('motion')}catch(e){}})(document.documentElement)</script>
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/play/play.css">
+<link rel="stylesheet" href="/assets/play/solo.css">
+</head>
+<body class="play">
+<header class="bar solid" data-bar>
+  <a class="brand" href="/" aria-label="Neocast home">
+    <img src="/assets/brand/neocast-lockup-black.svg" alt="Neocast" width="1780" height="285">
+  </a>
+  <div class="bar-r"><!--NAV--></div>
+</header>
+<main class="pl solo">
+  <section class="pl-stage" data-stage>
+    <div class="pl-hud"><!--HUD-->
+      <span class="pl-score" data-score hidden aria-live="polite"><i>Neocast</i><b data-score-me>0</b><span class="sep" aria-hidden="true"></span><b data-score-you>0</b><i>You</i></span>
+      <button class="pl-snd" type="button" data-sound aria-pressed="true" aria-label="Sound on. Mute" title="Mute">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M11 5 6.2 9H3v6h3.2l4.8 4z"/><path class="wav" d="M15.4 8.7a4.7 4.7 0 0 1 0 6.6M18.3 5.8a8.8 8.8 0 0 1 0 12.4"/><path class="mx" d="m15.5 9.5 5 5m0-5-5 5"/></svg>
+      </button>
+    </div>
+    <div class="pl-card" data-card aria-live="polite">
+      <noscript><p class="pl-sub">This page needs JavaScript. <a href="/">Back to Neocast</a>.</p></noscript>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="solo-data"><!--SOLO_DATA--></script>
+<script type="module" src="<!--SCRIPT-->"></script>
+</body>
+</html>

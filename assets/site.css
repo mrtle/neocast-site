@@ -497,3 +497,20 @@ html.motion .start-wrap::before{animation:nc-breathe 3.4s ease-in-out 1s infinit
   .bar-cta{padding:0 14px 0 16px}
   .bar-cta .arw{display:none}
 }
+
+/* Dec 9 2026: the year-end way in under the hero button, and the two short ways in on the chooser */
+.season{display:inline-flex;align-items:center;gap:9px;height:38px;margin-top:16px;padding:0 12px 0 14px;border-radius:999px;background:rgba(255,255,255,.84);border:1.5px solid rgba(24,24,24,.07);box-shadow:0 12px 26px -18px rgba(60,6,60,.45);color:var(--ink);font-size:14px;font-weight:760;letter-spacing:-.01em;text-decoration:none;white-space:nowrap;transition:transform 160ms var(--ease-out),box-shadow 160ms ease}
+.season b{font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.season .arw{width:16px;height:16px}
+.season:active{transform:scale(.97)}
+.season:focus-visible{outline:2px solid #E409CF;outline-offset:3px}
+@media (hover:hover) and (pointer:fine){ .season:hover{transform:translateY(-1px);box-shadow:0 16px 30px -18px rgba(60,6,60,.5)} .season:hover .arw{transform:translateX(3px)} }
+html.motion .welcome .season{animation:nc-pop 640ms var(--ease-out) 320ms both}
+.pick-min{display:block;margin-bottom:10px}
+@media (max-height:640px){ .pick-min{display:none} }
+@media (max-width:480px){ .pick-min2{display:none} }
+.bar-season{margin-top:0;height:36px;font-size:13.5px}
+html.motion .bar .bar-season{animation:none}
+@media (min-width:760px){ .copy .season{display:none} }
+@media (max-width:759px){ .bar-season{display:none} }
+@media (max-width:759px) and (max-height:699px){ .copy .season{display:none} }   /* short phones: the map sits too close */

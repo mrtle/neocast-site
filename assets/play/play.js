@@ -3,7 +3,8 @@
 // or sign in and it joins the map already there) → the Neocast app saves it and opens the map. "Save & start" works
 // at any point; after the core it goes on forever (infinite mode), with a small reward for ten answers a day.
 // Progress lives in this browser (localStorage) until it's saved; a link from the app (#continue=…) picks it up again.
-import { createEngine } from './engine.mjs?v=de3a23c2';
+import { createEngine } from './engine.mjs?v=82fc752b';
+import { drawCard, openSheet } from './kit.mjs?v=a9d42de6';
 
 const doc = document.documentElement, motion = doc.classList.contains('motion');
 const D = JSON.parse(document.getElementById('play-data').textContent);
@@ -196,7 +197,8 @@ const unb64u = s => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
 const lift = (k, v) => { const pr = E.areas.find(x => x.k === k)?.prior ?? .5; return Math.max(0, (v - pr) / Math.max(.15, 1 - pr)); };
 function palCode(P) {
   const a = [...P.areas].sort((x, y) => lift(y.k, y.score) - lift(x.k, x.score)).slice(0, 8).map(x => [x.k, Math.round(x.score * 100)]);
-  return b64u(JSON.stringify({ v: 1, t: P.archetype.k, a }));
+  const sc = E.status(S).score;   // Dec 9: and how well I read them, so the friend has something to beat
+  return b64u(JSON.stringify({ v: 1, t: P.archetype.k, a, g: [sc.me, sc.me + sc.you] }));
 }
 function readPal() {
   let raw = null;
@@ -207,7 +209,8 @@ function readPal() {
       if (d?.v !== 1 || !Array.isArray(d.a) || !d.a.length || d.a.length > 12) return null;
       const a = d.a.filter(x => Array.isArray(x) && keys.has(x[0]) && Number.isFinite(x[1])).map(([k, s]) => [k, Math.max(0, Math.min(100, s)) / 100]);
       if (!a.length) return null;
-      return { code: s, a, t: bank.archetypes.find(x => x.k === d.t) || null };
+      const g = Array.isArray(d.g) && d.g.length === 2 && d.g.every(Number.isFinite) && d.g[1] >= 3 ? [Math.max(0, Math.min(999, d.g[0] | 0)), Math.max(0, Math.min(999, d.g[1] | 0))] : null;
+      return { code: s, a, g, t: bank.archetypes.find(x => x.k === d.t) || null };
     } catch (e) { return null; }
   };
   if (raw) { const p = parse(raw); if (p) { try { localStorage.setItem(PAL_KEY, raw); } catch (e) {} return p; } }
@@ -225,17 +228,31 @@ function palMatch(P) {
   const name = k => E.areas.find(x => x.k === k)?.name || k;
   const both = pal.a.filter(([k]) => myTop.includes(k)).map(([k]) => name(k));
   const them = pal.a.filter(([k]) => !myTop.includes(k)).map(([k]) => name(k));
-  return { pct: Math.round(100 * lo / (hi || 1)), both, them, same: pal.t && pal.t.k === P.archetype.k };
+  const bothK = pal.a.filter(([k]) => myTop.includes(k)).map(([k]) => k);
+  const forTwo = bothK.length ? E.firstPick(S, { areas: bothK, min: .45 }) : null;
+  return { pct: Math.round(100 * lo / (hi || 1)), both, them, same: pal.t && pal.t.k === P.archetype.k, forTwo };
 }
 const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
-async function sharePal(btn, fine) {
+// the card (Dec 9): a picture made on this device with what the link already carries (the type, the biggest areas)
+// and the score, the thing people actually send. The link under it is the same compare link as before.
+function myCard() {
+  const P = E.profile(S), sc = E.status(S).score, n = sc.me + sc.you, top = [...P.areas].sort((a, b) => b.score - a.score).slice(0, 3);
+  return drawCard({
+    w: 1080, h: 1920, lockup: D.lockup, kicker: 'My life, mapped',
+    // the score, whichever way it went: read well, or hard to read
+    big: n < 3 ? null : sc.me >= sc.you ? { n: String(sc.me), of: `of ${n}`, label: 'things Neocast guessed about me before I said them.' }
+      : { n: String(sc.you), of: `of ${n}`, label: 'guesses about me that Neocast got wrong. I’m hard to read.' },
+    title: P.archetype.name, titleGrad: n < 3, titleSizes: n >= 3 ? [88, 76, 64] : [150, 132, 116, 100, 88], titleLines: 2, sub: n >= 3 ? '' : P.archetype.line,
+    rows: top.map(a => ({ art: D.base + E.areas.find(x => x.k === a.k).img + '.webp', text: a.name, right: Math.round(a.score * 100) + '%' })), rowH: 132, rowsTitle: 'My biggest areas',
+    foot: 'Can it guess you?', url: location.host.replace(/^www\./, '') + '/play',
+  });
+}
+async function sharePal() {
   const url = `${location.origin}${location.pathname}?with=${palCode(E.profile(S))}`;
-  const text = 'I mapped my life on Neocast. Play yours and see how alike we are.';
-  const phone = matchMedia('(pointer:coarse)').matches;
-  if (phone && navigator.share) { try { await navigator.share({ title: 'My life map', text, url }); sfx('tap2'); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-  const lbl = btn.querySelector('[data-lbl]') || btn;
-  try { await navigator.clipboard.writeText(url); sfx('tap2'); lbl.textContent = 'Link copied'; setTimeout(() => { lbl.textContent = btn.dataset.label; }, 2400); }
-  catch (e) { fine.textContent = url; }
+  sfx('tap2');
+  openSheet({ title: pal ? 'Send yours back.' : 'Share your card.', make: myCard, name: 'my-life-map.png', url,
+    text: 'I mapped my life on Neocast. Play yours and see how alike we are.',
+    note: 'The picture is made on this device. The card and the link carry your type, your biggest areas and the score. Nothing else.' });
 }
 
 // a link back from the app: #continue=<{ v, bank, log }>
@@ -966,10 +983,15 @@ async function showReading(r) {
     const sc = E.status(S).score;
     if (sc.me + sc.you) b.append(el('p', 'pl-fine', `Neocast ${sc.me}, you ${sc.you}. ${sc.you > sc.me ? 'You’re hard to read. I like that.' : sc.me >= 2 * Math.max(1, sc.you) ? 'I’m reading you well.' : 'It’s close.'}`));
     if (r.n === 1) { const ev = el('p', 'pl-sealed'); ev.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.6"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg>'; ev.append(el('span', null, 'I just sealed my first impression of you. We’ll open it at the end.')); b.append(ev); }
+    // from a friend's link (Dec 9): the match shows as soon as the big picture is in, not only at the very end
+    if (pal && r.n >= 2) { const pl = el('p', 'pal-line'); pl.dataset.palLine = ''; pl.append(el('b', null, palMatch(E.profile(S)).pct + '%'), el('span', null, 'alike with your friend so far. It sharpens as you go.')); b.append(pl); }
+    else if (pal && r.n === 1) b.append(el('p', 'pl-fine', 'One more chapter and I can tell you how alike you and your friend are.'));
     const act = el('div', 'pl-actions');
     const go = el('button', 'btn pri', 'Keep going'); go.type = 'button'; go.onclick = () => advance();
     const sv = el('button', 'btn', saveText()); sv.type = 'button'; sv.onclick = () => showFinish();
-    act.append(go, sv); b.append(act);
+    act.append(go, sv);
+    if (pal && r.n >= 2) { const sb = el('button', 'btn plain', 'Send yours back'); sb.type = 'button'; sb.dataset.share = ''; sb.onclick = () => sharePal(); act.append(sb); }
+    b.append(act);
   });
   updateMap(); undoButton(true);
   keyOnce(k => { if (k === 'Enter') { advance(); return true; } });
@@ -1016,7 +1038,18 @@ async function showReveal(ended) {
       if (M.both.length) lines.append(el('li', null, `You both stand out on ${list(M.both.slice(0, 3))}.`));
       if (M.them.length) lines.append(el('li', null, `They’re more into ${list(M.them.slice(0, 2))} than you.`));
       if (!M.both.length && !M.same) lines.append(el('li', null, 'Different lives. Plenty to show each other.'));
-      m.append(lines); side.append(m);
+      m.append(lines);
+      if (M.forTwo) { const ft = el('p', 'pal-for'), tx = el('span'); ft.dataset.forTwo = ''; tx.append('For you two: ', el('b', null, M.forTwo.n), `. You both stand out on ${M.forTwo.areaName}.`); ft.append(pic(M.forTwo.img), tx); m.append(ft); }
+      side.append(m);
+    }
+    // a first pick (Dec 9): one thing they haven't told me about that the map says is theirs, and why
+    const fp = E.firstPick(S);
+    if (fp) {
+      // no percentage here: in simulation the engine's number for a single thing runs about ten points high, so the
+      // card gives the reason and leaves the score out
+      const m = el('div', 'glass mini pick-m'), r = el('div', 'pick-r'), tx = el('div'); m.dataset.pick = '';
+      tx.append(el('small', null, `${fp.verb} · ${fp.areaName}`), el('b', null, fp.n));
+      r.append(pic(fp.img), tx); m.append(el('h4', null, 'Your first pick'), r, el('p', null, fp.why)); side.append(m);
     }
     // the envelope (Nov 26): my first impression, sealed when the first chapter ended; they open it themselves
     const imp = E.impression(S);
@@ -1036,9 +1069,11 @@ async function showReveal(ended) {
       };
       side.append(m);
     }
-    const few = pal || imp;
-    if (P.apps.use.length) { const m = el('div', 'glass mini'); m.append(el('h4', null, `${P.apps.use.length} apps on your map`)); const r = el('div', 'appsrow'); P.apps.use.slice(0, few ? 12 : 18).forEach(a => r.append(pic('app/' + a.k))); m.append(r); side.append(m); }
-    if (P.estimates.length && !(pal && imp)) {
+    const cards = (pal ? 1 : 0) + (imp ? 1 : 0) + (fp ? 1 : 0), few = cards > 0;
+    if (cards >= 3) side.classList.add('tight');
+    // beside the ranking there is room for three cards: the friend, the pick and the envelope come first
+    if (P.apps.use.length && cards < 3) { const m = el('div', 'glass mini'); m.append(el('h4', null, `${P.apps.use.length} apps on your map`)); const r = el('div', 'appsrow'); P.apps.use.slice(0, cards >= 2 ? 8 : few ? 12 : 18).forEach(a => r.append(pic('app/' + a.k))); m.append(r); side.append(m); }
+    if (P.estimates.length && cards < 2) {
       const m = el('div', 'glass mini'); m.append(el('h4', null, 'My best guesses'));
       const dl = el('dl'); P.estimates.slice(0, few ? 3 : 6).forEach(e => { const dd = el('dd', null, e.value + ' '); dd.append(el('small', null, e.confirmed ? '' : '· estimate')); dl.append(el('dt', null, e.label), dd); });
       m.append(dl); side.append(m);
@@ -1051,10 +1086,10 @@ async function showReveal(ended) {
     // compare with a friend: the link shares your type and biggest areas, nothing else
     const sh = el('button', 'btn share'); sh.type = 'button'; sh.dataset.share = ''; sh.dataset.label = pal ? 'Send yours back' : 'Compare with a friend';
     sh.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.2"/><circle cx="16" cy="12" r="4.2"/></svg><span></span>';
-    sh.querySelector('span').textContent = sh.dataset.label; sh.querySelector('span').dataset.lbl = ''; sh.onclick = () => sharePal(sh, fine);
+    sh.querySelector('span').textContent = sh.dataset.label; sh.querySelector('span').dataset.lbl = ''; sh.onclick = () => sharePal();
     act.append(sh);
     if (!ended) { const more = el('button', 'btn plain', 'Keep going'); more.type = 'button'; more.onclick = () => advance(); act.append(more); }
-    b.append(act, fine, el('p', 'pl-fine pal-note', 'Comparing shares your type and biggest areas. Nothing else leaves this device.'));
+    b.append(act, fine, el('p', 'pl-fine pal-note', 'Comparing shares your type, your biggest areas and the score. Nothing else leaves this device.'));
   });
   if (motion) { const r = panel.getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); }
   updateMap(); undoButton(true);
@@ -1092,15 +1127,15 @@ async function showFinish() {
     const ai = el('a', 'glass mini more-c'); ai.href = `${D.live || 'https://neocast.live'}/start?path=headstart`; ai.append(pic(bank.guessArt?.ai), el('b', null, 'Use it with your AI'), el('small', null, 'Add Neocast to Claude or ChatGPT as a connector, and your assistant can use your map.'));
     const pc = el('button', 'glass mini more-c'); pc.type = 'button'; pc.dataset.share = '';
     const pcl = el('b', null, pal ? 'Send yours back' : 'Compare with a friend'); pcl.dataset.lbl = '';
-    pc.append(pic(bank.guessArt?.share), pcl, el('small', null, 'Send a link. They play, then you see how alike you are.'));
+    pc.append(pic(bank.guessArt?.share), pcl, el('small', null, 'Send your card. They play, then you see how alike you are.'));
     pc.dataset.label = pal ? 'Send yours back' : 'Compare with a friend';
     const fine2 = el('p', 'pl-fine pal-note');
-    pc.onclick = () => sharePal(pc, fine2);
+    pc.onclick = () => sharePal();
     more.append(pc, dl, ai); b.append(more, fine2);
     const first = firstName(me);
     b.append(el('p', 'pl-fine', me
       ? `You’re signed in${first ? ' as ' + first : ''}. These answers join the map on your account. You can download or forget everything any time.`
-      : 'Free. Sign up with Google or email. If you already have a map, these answers join it. You can download or forget everything any time.'));
+      : 'Made from your answers, nothing else. Free. Sign up with Google or email. If you already have a map, these answers join it. You can download or forget everything any time.'));
   });
 }
 function download() {
@@ -1148,13 +1183,24 @@ async function intro(resume) {
     // Nov 26: the game starts as a dare, with the little it can already see (the device and the clock, nothing else)
     const mt = readMeta(), now = new Date(), hr = now.getHours();
     const when = hr < 5 ? 'the middle of the night' : `${now.toLocaleDateString('en-US', { weekday: 'long' })} ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : hr < 21 ? 'evening' : 'night'}`;
-    const know = el('p', 'pl-know'); know.append(el('i', 'dot'), el('span', null, `All I know so far: you’re on ${mt.device}, and it’s ${when} where you are.`)); b.append(know);
+    const know = el('p', 'pl-know'); know.append(el('i', 'dot'), el('span', null, pal?.g
+      ? `I guessed ${pal.g[0]} of ${pal.g[1]} things about your friend. All I know about you: you’re on ${mt.device}.`
+      : `All I know so far: you’re on ${mt.device}, and it’s ${when} where you are.`)); b.append(know);
     const facts = el('div', 'facts'); ['About ten minutes', 'Save and start any time', pal ? 'Compare at the end' : 'Private to your account'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
     const act = el('div', 'pl-actions');
     const go = el('button', 'btn pri xl', 'Try me'); go.type = 'button'; go.innerHTML = 'Try me<svg class="arw" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
     go.onclick = () => { window.__playT0 = performance.now(); sfx('start'); advance(); };
     act.append(go); b.append(act);
+    // Dec 9: two short ways in for someone without ten minutes
+    if (!pal) {
+      const quick = el('p', 'pl-quick'); quick.dataset.quick = ''; quick.append('Short on time?');
+      for (const [href, label, cls] of [['/play/rewind/', 'Your 2026, rewound', ''], ['/play/daily/', 'Today’s call', 'q2']]) { const a = el('a', cls); a.href = href; a.append(el('i'), label); quick.append(a); }
+      b.append(quick);
+    }
   });
+  // on a phone the short links never cost the welcome its map: if they make the screen tighten, they go
+  const quick = stage.querySelector('[data-quick]');
+  if (quick && innerWidth < 900 && stage.firstElementChild?.dataset.fit) { quick.remove(); fit(); }
   keyOnce(k => { if (k === 'Enter') { stage.querySelector('.btn.pri')?.click(); return true; } });
 }
 // Are you sure? It says how many answers go, and that saved ones stay; Keep going is the default (Enter, Escape)
@@ -1197,7 +1243,7 @@ async function boot() {
     S = E.session({ seed: local.seed, meta: local.meta || meta, log: local.log });
     savedCards = Math.min(S.answers, local.saved || 0); savedAtMs = local.savedAtMs || 0;
   } else S = E.session({ seed: (Math.random() * 1e9) | 0, meta });
-  window.__play = { E, get S() { return S; }, get daily() { return daily; }, step, showFinish, showReward, download, show: async id => { const c = E.cardFor(S, id); if (c) await showCard(c); return !!c; }, showReading, showReveal, showCard, undo, snd: SND, get pal() { return pal; }, palCode: () => palCode(E.profile(S)) };
+  window.__play = { E, get S() { return S; }, get daily() { return daily; }, step, showFinish, showReward, download, show: async id => { const c = E.cardFor(S, id); if (c) await showCard(c); return !!c; }, showReading, showReveal, showCard, undo, snd: SND, get pal() { return pal; }, palCode: () => palCode(E.profile(S)), myCard, palMatch: () => palMatch(E.profile(S)) };
   dots(0); updateMap(); mountMap(true);
   // the first chapter's pictures, ahead of time
   for (const c of bank.cards) if (c.type === 'tt') for (const o of c.opts) if (o.img && o.img.startsWith('e/')) { const i = new Image(); i.src = D.base + o.img + '.webp'; }

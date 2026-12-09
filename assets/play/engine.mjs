@@ -1384,7 +1384,7 @@ export function createEngine(bank) {
   // a replay works the call out again from the same state, so the score rebuilds exactly.
   const CALL_K = 2.2;
   const CALL_HIT = ['Called it.', 'Knew it.', 'Read you right.', 'Saw that coming.', 'Too easy.'];
-  const ODDS = ['Most people do.', 'The odds were with me.', 'Most people say that.'];
+  const ODDS = ['The odds were with me.', 'I played the odds.', 'A safe bet.'];   // Dec 9: no claims about most people, and it reads right after any answer
   const CALL_MISS = ['You got me.', 'Didn’t see that coming.', 'Plot twist.', 'One for you.'];
   function sideLean(S, c) {
     const [l, r] = c.opts, parts = { base: 0, age: 0, trait: 0, area: 0, app: 0, phone: 0 }; let tk = null, tv = 0;
@@ -1410,12 +1410,12 @@ export function createEngine(bank) {
     return { x: parts.base + parts.age + parts.trait + parts.area + parts.app + parts.phone, parts, tk, tv };
   }
   // the call, or null when it isn't sure enough
-  function callOf(S, c) {
+  function callOf(S, c, floor) {
     if (!c) return null;
     const cold = S.calls.n >= 5 && S.calls.h / S.calls.n < .5;   // reading them badly: only the surest calls
     if (c.type === 'tt' && C.has(c.id) && c.opts.length === 2) {
       const L = sideLean(S, c), p = 1 / (1 + Math.exp(-L.x)), conf = Math.max(p, 1 - p);
-      if (conf < (cold ? .7 : .62)) return null;
+      if (conf < (floor ?? (cold ? .7 : .62))) return null;
       const v = p >= .5 ? 'l' : 'r', sgn = v === 'l' ? 1 : -1;
       // why, when it's about them and not just the odds
       let why = null;
@@ -1456,6 +1456,40 @@ export function createEngine(bank) {
   // what it took them for when the first chapter ended, worked out again from those answers alone. It is sealed on the
   // first reading and opened on the results screen, next to what they turned out to be. In simulations a first
   // impression holds to the end about one time in five, so it is shown as a first impression, never as a prediction.
+  // ---------------------------------------------------------------- a first pick (Dec 9 2026)
+  // One thing they haven't told me about that the map says is theirs, with the reason in their own answers. It reads
+  // the state and logs nothing, so saved games replay exactly as before. o.areas keeps it to some parts of life (the
+  // pick for two friends), o.min is how sure it has to be.
+  const PICK_VERB = { show: 'Watch', movie: 'Watch', game: 'Play', book: 'Read', podcast: 'Listen to', place: 'Go to', activity: 'Try' };
+  let _blank = null;
+  function firstPick(S, o = {}) {
+    if (S.answers < 10) return null;
+    _blank = _blank || session({ seed: 1, meta: { device: '', os: 'other', tz: '', hour: 12, minute: 0 } });
+    let best = null;
+    for (const it of bank.items) {
+      if (!PICK_VERB[it.kind] || !it.img || S.items[it.id] || covered(S, it.id)) continue;
+      if (S.asked.has('react:' + it.id) || S.asked.has(`guess:item:${it.id}`) || S.asked.has(`guess:not:${it.id}`)) continue;
+      if (o.areas && !o.areas.includes(it.area)) continue;
+      if (ageFit(S, it.fx.g) < .5) continue;
+      const p = predictItem(S, it.id), p0 = predictItem(_blank, it.id);
+      if (p < (o.min ?? .5)) continue;
+      const score = p + (o.lift ?? .8) * (p - p0);   // theirs, not just famous: how far above anyone's odds it sits
+      if (!best || score > best.score) best = { it, p, p0, score };
+    }
+    if (!best) return null;
+    const it = best.it, because = [];
+    // a favourite of theirs from the same part of life
+    const loved = Object.entries(S.items).filter(([id, st]) => (st === 'love' || st === 'like') && id !== it.id && ITEM.get(id)?.area === it.area)
+      .sort((x, y) => (y[1] === 'love') - (x[1] === 'love') || (ITEM.get(y[0]).kind === it.kind) - (ITEM.get(x[0]).kind === it.kind))[0];
+    if (loved) because.push(`you ${loved[1] === 'love' ? 'love' : 'like'} ${ITEM.get(loved[0]).n}`);
+    // the trait it speaks to, when it's one of theirs
+    const tr = Object.entries(it.fx.t || {}).map(([k, w]) => ({ k, x: w * S.T[k][0] })).filter(x => x.x >= .12).sort((x, y) => y.x - x.x)[0];
+    if (tr) { const t = TR.get(tr.k); because.push(`you’re ${S.T[tr.k][0] >= 0 ? t.yhi : t.ylo}`); }
+    if (because.length < 2 && mean(S, it.area) - AREA.get(it.area).prior >= .06) because.push(`you’re big on ${AREA.get(it.area).miss}`);
+    if (!because.length) because.push(`it fits ${archetype(S).name}`);
+    return { id: it.id, n: it.n, kind: it.kind, verb: PICK_VERB[it.kind], area: it.area, areaName: AREA.get(it.area).name, img: it.img,
+      p: best.p, lift: best.p - best.p0, why: 'Because ' + because.slice(0, 2).join(' and ') + '.' };
+  }
   function impression(S) {
     const i = S.log.findIndex(e => e.c === 'ch:2'); if (i < 0) return null;
     if (S._imp && S._imp.i === i) return S._imp.v;
@@ -1695,6 +1729,8 @@ export function createEngine(bank) {
     session, next: nextOuter, answer, status, profile, memories, tastebud, review, replay, toLog, cardFor, undo, canUndo,
     predictApp, predictItem, agePost: S => agePost(S), mean, archetype, budgetBand, readingFor, impression,
     callOf: (S, id) => callOf(S, C.get(id)),   // for tests: the sealed call on a bank card right now
+    leanOf: (S, id) => callOf(S, C.get(id), .5),   // the daily call: it always commits, however thin the odds
+    firstPick,
     guessCands: S => guessCands(S),   // for tests: the guesses it could make right now, best first
     debug: { trioCard: S => trioCard(S), segInfo: S => segInfo(S), pendingFollow: S => pendingFollow(S), near: S => guessCands(S, { near: true }) },   // for tests
     areas: AREAS, apps: APP, items: ITEM, version: bank.v,
