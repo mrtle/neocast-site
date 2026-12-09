@@ -58,8 +58,9 @@ TEXT = {  # this site -> (Vedant's repo, transform)
 TEXT.update({
     'assets/play/pages.css': (A / 'public/assets/play/pages.css', None),
     'source/pages.py': (A / 'site-source/pages.py', None),
-    'source/data/make_connect_pages.py': (A / 'site-source/data/make_connect_pages.py', None),
-    'source/data/connect-pages.json': (A / 'site-source/data/connect-pages.json', None),
+    # (not site-source/data/: that repo ignores every folder named data)
+    'source/data/make_connect_pages.py': (A / 'site-source/pages-data/make_connect_pages.py', None),
+    'source/data/connect-pages.json': (A / 'site-source/pages-data/connect-pages.json', None),
 })
 PAGES = sorted((S / 'play/connect').rglob('index.html')) + sorted((S / 'play/types').rglob('index.html')) + [S / 'play/founding/index.html']
 for f in PAGES:
