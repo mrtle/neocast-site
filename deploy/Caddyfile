@@ -8,7 +8,7 @@
 	encode zstd gzip
 	@www host www.neocast.live
 	redir @www https://neocast.live{uri} permanent
-	@site path / /index.html /404.html /play /play/* /assets/* /apple-touch-icon.png /favicon-64.png /icon-512.png
+	@site path / /index.html /404.html /play /play/* /rewind /rewind/* /daily /daily/* /robots.txt /sitemap.xml /assets/* /apple-touch-icon.png /favicon-64.png /icon-512.png
 	@appPages {
 		host neocast.live
 		path /login /signup /welcome /reset /app /app/*
