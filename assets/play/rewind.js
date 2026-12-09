@@ -304,7 +304,8 @@ async function showResult(first) {
     });
     b.append(cards);
     const mine = R.calls.h, yours = R.calls.n - R.calls.h;
-    b.append(el('p', 'so-verdict', `I called ${mine} of your ${R.calls.n} answers. ${mine > yours ? 'I read your year well.' : 'You’re hard to call. I like that.'}`));
+    const vd = el('p', 'so-verdict', `I called ${mine} of your ${R.calls.n} answers. ${mine > yours ? 'I read your year well.' : 'You’re hard to call.'}`);
+    if (mine <= yours) vd.append(el('span', 'lg', ' I like that.')); b.append(vd);
     b.append(envelope());
     const act = el('div', 'pl-actions');
     const sh = el('button', 'btn pri xl', 'Share my 2026'); sh.type = 'button'; sh.dataset.share = '';
@@ -331,7 +332,8 @@ function envelope() {
     tx.append(el('b', null, 'My call about your 2027 is ready.'), el('small', null, `Sealed on ${sealed}.`));
     const o = el('button', 'btn sm pri', 'Open it'); o.type = 'button'; o.dataset.open = ''; o.onclick = open; m.append(tx, o);
   } else {
-    tx.append(el('b', null, 'I wrote down one thing about your 2027.'), el('small', null, 'Open it here on January 1. It’s kept on this device.')); m.append(tx);
+    const sm = el('small', null, 'Open it here on January 1.'); sm.append(el('span', 'lg', ' It’s kept on this device.'));
+    tx.append(el('b', null, 'I wrote down one thing about your 2027.'), sm); m.append(tx);
   }
   return m;
 }
