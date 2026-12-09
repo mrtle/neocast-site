@@ -44,11 +44,19 @@ TEXT = {  # this site -> (Vedant's repo, transform)
     'assets/play/engine.mjs': (A / 'public/assets/play/engine.mjs', None), 'assets/play/play.js': (A / 'public/assets/play/play.js', None),
     'assets/play/play.css': (A / 'public/assets/play/play.css', None), 'assets/play/looks.mjs': (A / 'public/assets/play/looks.mjs', None),
     'assets/play/bank.json': (A / 'public/assets/play/bank.json', None),
+    # Dec 9 2026: the share cards and helpers, and the two short pages (Your 2026, rewound; the daily call)
+    'assets/play/kit.mjs': (A / 'public/assets/play/kit.mjs', None), 'assets/play/solo.css': (A / 'public/assets/play/solo.css', None),
+    'assets/play/rewind.js': (A / 'public/assets/play/rewind.js', None), 'assets/play/daily.js': (A / 'public/assets/play/daily.js', None),
+    'play/rewind/index.html': (A / 'public/play/rewind/index.html', None), 'play/daily/index.html': (A / 'public/play/daily/index.html', None),
+    'source/solo.src.html': (A / 'site-source/solo.src.html', None),
     # the account app replays saved games with the same engine and bank (apps/sesh/web/src/life/merge.ts)
     'assets/play/engine.mjs#sesh': (SESH_PLAY / 'engine.mjs', None), 'assets/play/bank.json#sesh': (SESH_PLAY / 'bank.json', None),
 }
 BINARY = [(f, A / 'public/assets/play/sfx' / f.name) for f in sorted((S / 'assets/play/sfx').glob('*.mp3'))]
+# the game's pictures (Fluent 3D emoji): new questions bring new ones (Nov 19)
+BINARY += [(f, A / 'public/assets/play/e' / f.name) for f in sorted((S / 'assets/play/e').glob('*.webp'))]
 BINARY += [(f, A / 'site-source/play' / f.name) for f in sorted((S / 'source/play').iterdir()) if f.is_file()]
+BINARY += [(S / 'assets/img/og-rewind.png', A / 'public/assets/img/og-rewind.png')]   # the rewind's link preview
 
 def want(src, f):
     t = (S / src.split('#')[0]).read_text()

@@ -3,7 +3,8 @@
 // or sign in and it joins the map already there) → the Neocast app saves it and opens the map. "Save & start" works
 // at any point; after the core it goes on forever (infinite mode), with a small reward for ten answers a day.
 // Progress lives in this browser (localStorage) until it's saved; a link from the app (#continue=…) picks it up again.
-import { createEngine } from './engine.mjs?v=5c610b2f';
+import { createEngine } from './engine.mjs?v=82fc752b';
+import { drawCard, openSheet } from './kit.mjs?v=a9d42de6';
 
 const doc = document.documentElement, motion = doc.classList.contains('motion');
 const D = JSON.parse(document.getElementById('play-data').textContent);
@@ -182,6 +183,78 @@ function saveLabel() {
   if (long) long.textContent = me ? ' to your map' : ' & start';
   b.classList.toggle('due', !!savedCards && fresh > 0);
 }
+// ---------------------------------------------------------------- compare with a friend (Nov 19)
+// The loop the best social quizzes share (Spotify Blend, Co-Star, 16Personalities): the result is an identity worth
+// sending, and the link invites the friend to play their own game, not just look. ?with=<code> carries only the
+// sharer's type and biggest areas (no answers, apps or names); the friend sees how alike they are at their reveal and
+// can send theirs back. It stays on this device while they play.
+const PAL_KEY = 'nc-play-with';
+let pal = null;
+const b64u = s => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+// lift: how far above where people usually are an area sits (the bank's prior), so everyone's Food and Music don't
+// make everyone alike
+const lift = (k, v) => { const pr = E.areas.find(x => x.k === k)?.prior ?? .5; return Math.max(0, (v - pr) / Math.max(.15, 1 - pr)); };
+function palCode(P) {
+  const a = [...P.areas].sort((x, y) => lift(y.k, y.score) - lift(x.k, x.score)).slice(0, 8).map(x => [x.k, Math.round(x.score * 100)]);
+  const sc = E.status(S).score;   // Dec 9: and how well I read them, so the friend has something to beat
+  return b64u(JSON.stringify({ v: 1, t: P.archetype.k, a, g: [sc.me, sc.me + sc.you] }));
+}
+function readPal() {
+  let raw = null;
+  try { raw = new URLSearchParams(location.search).get('with'); } catch (e) {}
+  const parse = s => {
+    try {
+      const d = JSON.parse(unb64u(s)), keys = new Set(E.areas.map(x => x.k));
+      if (d?.v !== 1 || !Array.isArray(d.a) || !d.a.length || d.a.length > 12) return null;
+      const a = d.a.filter(x => Array.isArray(x) && keys.has(x[0]) && Number.isFinite(x[1])).map(([k, s]) => [k, Math.max(0, Math.min(100, s)) / 100]);
+      if (!a.length) return null;
+      const g = Array.isArray(d.g) && d.g.length === 2 && d.g.every(Number.isFinite) && d.g[1] >= 3 ? [Math.max(0, Math.min(999, d.g[0] | 0)), Math.max(0, Math.min(999, d.g[1] | 0))] : null;
+      return { code: s, a, g, t: bank.archetypes.find(x => x.k === d.t) || null };
+    } catch (e) { return null; }
+  };
+  if (raw) { const p = parse(raw); if (p) { try { localStorage.setItem(PAL_KEY, raw); } catch (e) {} return p; } }
+  try { const s = localStorage.getItem(PAL_KEY); if (s) return parse(s); } catch (e) {}
+  return null;
+}
+// how alike: the overlap of both people's standout areas (above the usual), weighed by how far each stands out
+function palMatch(P) {
+  const mine = new Map(P.areas.map(x => [x.k, lift(x.k, x.score)]));
+  const myTop = [...mine].sort((x, y) => y[1] - x[1]).slice(0, 8).map(x => x[0]);
+  const theirs = new Map(pal.a.map(([k, v]) => [k, lift(k, v)]));
+  const floor = .5 * Math.min(...theirs.values()), keys = new Set([...myTop, ...theirs.keys()]);
+  let lo = 0, hi = 0;
+  for (const k of keys) { const m = mine.get(k) ?? 0, t = theirs.has(k) ? theirs.get(k) : Math.min(m, floor); lo += Math.min(m, t); hi += Math.max(m, t); }
+  const name = k => E.areas.find(x => x.k === k)?.name || k;
+  const both = pal.a.filter(([k]) => myTop.includes(k)).map(([k]) => name(k));
+  const them = pal.a.filter(([k]) => !myTop.includes(k)).map(([k]) => name(k));
+  const bothK = pal.a.filter(([k]) => myTop.includes(k)).map(([k]) => k);
+  const forTwo = bothK.length ? E.firstPick(S, { areas: bothK, min: .45 }) : null;
+  return { pct: Math.round(100 * lo / (hi || 1)), both, them, same: pal.t && pal.t.k === P.archetype.k, forTwo };
+}
+const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
+// the card (Dec 9): a picture made on this device with what the link already carries (the type, the biggest areas)
+// and the score, the thing people actually send. The link under it is the same compare link as before.
+function myCard() {
+  const P = E.profile(S), sc = E.status(S).score, n = sc.me + sc.you, top = [...P.areas].sort((a, b) => b.score - a.score).slice(0, 3);
+  return drawCard({
+    w: 1080, h: 1920, lockup: D.lockup, kicker: 'My life, mapped',
+    // the score, whichever way it went: read well, or hard to read
+    big: n < 3 ? null : sc.me >= sc.you ? { n: String(sc.me), of: `of ${n}`, label: 'things Neocast guessed about me before I said them.' }
+      : { n: String(sc.you), of: `of ${n}`, label: 'guesses about me that Neocast got wrong. I’m hard to read.' },
+    title: P.archetype.name, titleGrad: n < 3, titleSizes: n >= 3 ? [88, 76, 64] : [150, 132, 116, 100, 88], titleLines: 2, sub: n >= 3 ? '' : P.archetype.line,
+    rows: top.map(a => ({ art: D.base + E.areas.find(x => x.k === a.k).img + '.webp', text: a.name, right: Math.round(a.score * 100) + '%' })), rowH: 132, rowsTitle: 'My biggest areas',
+    foot: 'Can it guess you?', url: location.host.replace(/^www\./, '') + '/play',
+  });
+}
+async function sharePal() {
+  const url = `${location.origin}${location.pathname}?with=${palCode(E.profile(S))}`;
+  sfx('tap2');
+  openSheet({ title: pal ? 'Send yours back.' : 'Share your card.', make: myCard, name: 'my-life-map.png', url,
+    text: 'I mapped my life on Neocast. Play yours and see how alike we are.',
+    note: 'The picture is made on this device. The card and the link carry your type, your biggest areas and the score. Nothing else.' });
+}
+
 // a link back from the app: #continue=<{ v, bank, log }>
 function readContinue() {
   const h = location.hash; if (!h.startsWith('#continue=')) return null;
@@ -264,8 +337,24 @@ function updateMap(touched) {
   // today's ten shows only in infinite mode (after the core), until it's reached
   const ten = S.coreDone && !daily.done && daily.day === today() && daily.n > 0 && daily.n < 10 ? ` · ${daily.n} of 10 today` : '';
   const c = $('[data-count]'); if (c) c.textContent = S.answers ? `${S.answers} answer${S.answers === 1 ? '' : 's'}${ten}` : '';
+  scoreboard(st.score);
+  const env = $('[data-env]'); if (env) env.hidden = !st.sealed || st.coreDone;
   saveLabel();
 }
+// the duel (Nov 26): Neocast against you, every guess and every sealed call, right or wrong. It shows from the first one.
+let shownScore = null;
+function scoreboard(sc) {
+  const box = $('[data-score]'); if (!box || !sc) return;
+  const on = sc.me + sc.you > 0; box.hidden = !on; document.body.classList.toggle('pl-scored', on);
+  if (!on) { shownScore = null; return; }
+  for (const k of ['me', 'you']) {
+    const n = $(`[data-score-${k}]`, box); if (!n) continue;
+    const was = shownScore?.[k]; n.textContent = sc[k];
+    if (motion && was != null && sc[k] > was) { n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump'); }
+  }
+  shownScore = { ...sc };
+}
+const buzz = p => { try { navigator.vibrate?.(p); } catch (e) {} };
 let shownPct = 0;
 function meter(p) {
   const n = $('[data-pct]'), b = $('[data-meterbar]'); if (!n) return;
@@ -428,20 +517,37 @@ const shown = new Map();
 async function showCard(card, prev) {
   shown.set(card.id, card); if (shown.size > 800) shown.delete(shown.keys().next().value);
   const t = tracker();
-  const build = { tt: buildTT, react: buildReact, tiles: buildTiles, pick: buildPick, multi: buildMulti, rank: buildRank, slider: buildSlider, duel: buildDuel, guess: buildGuess }[card.type];
-  if (card.type === 'guess') { await thinking(); }
+  const build = { tt: buildTT, react: buildReact, tiles: buildTiles, pick: buildPick, multi: buildMulti, rank: buildRank, slider: buildSlider, duel: buildDuel, guess: buildGuess, trio: buildTrio }[card.type];
+  if (card.type === 'guess' || card.type === 'trio') { await thinking(card); }
+  else if (card.bolt?.i === 1 && prev === undefined) await roundTitle('Lightning round.', 'Five quick ones. Go with your gut.', 'bolt');
+  else if (card.sealed && prev === undefined && !E.status(S).calls.n) await roundTitle('Now watch this.', 'I’ll seal my call before you answer. Then we flip it.', 'arch', 'Next trick');
   else if (prev === undefined) sfx(card.type === 'tt' || card.type === 'duel' || card.vs ? 'swoosh' : 'card');   // Undo has its own sound
   await swap(b => build(b, card, t, prev ?? null));
   cur = card;
   t.t0 = performance.now() + (motion ? 300 : 0);
   updateMap(); undoButton(true);
 }
-async function thinking() {
+async function thinking(card) {
+  // the first try of a round says what the round is
+  if (card?.tries?.i === 1) return roundTitle('Three tries.', 'Can I guess your go-to in three?', 'top');
+  if (card?.type === 'trio') return roundTitle('Spot my mistake.', 'Three guesses at once. One might be wrong.', 'trio');
+  if (card?.tries) return;
   panel.classList.add('thinking'); if (map) map.nudge = true; sfx('think');
-  await swap(b => { const h = el('div', 'pl-hmm'); h.append(el('span', 'orb'), el('p', null, 'Hmm… let me guess.')); b.append(h); });
+  await swap(b => { const h = el('div', 'pl-hmm'); h.append(el('span', 'orb'), el('p', null, card?.opening ? 'Okay. I think I know.' : 'Hmm… let me guess.')); b.append(h); });
   await sleep(1000);
   panel.classList.remove('thinking'); if (map) map.nudge = false;
 }
+// a round's title card: a beat that says a game is starting (Nov 19)
+async function roundTitle(title, sub, kind, label = 'Round') {
+  sfx(kind === 'bolt' ? 'zap' : 'chapter', { vol: .8 });
+  await swap(b => {
+    b.classList.add('pl-title', 'pl-round');
+    const tag = el('p', 'n'); tag.append(pic(bank.guessArt?.[kind]), el('span', null, label));
+    b.append(tag, heading(title, ''), el('p', null, sub));
+  });
+  await sleep(motion ? 1300 : 900);
+}
+let boltT = [];
 async function submit(card, value, t, node) {
   if (busy || card !== cur) return; busy = true; cur = null;   // one answer per card, never to a card that's leaving
   t.done(); keyHandler = null;
@@ -454,11 +560,33 @@ async function submit(card, value, t, node) {
   const touched = [card.area, card.item?.area];
   if (card.type === 'duel' && res.kept) touched.push(res.kept);
   if (card.id.startsWith('guess:app:')) touched.push(E.apps.get(card.id.split(':')[2])?.area);
+  if (card.id.startsWith('top:')) touched.push(card.area);
+  if (card.bolt) { if (card.bolt.i === 1) boltT = []; boltT[card.bolt.i - 1] = ms; }
   if (res.flag === 'fast' && node) zap(node, ms);
-  if (card.type === 'guess' && res.hit != null) {
+  if (card.type === 'trio') {
     const r = (node || stage).getBoundingClientRect();
-    if (res.hit) { rings(r.left + r.width / 2, r.top + r.height / 2); if (res.tier === 'mythical') setTimeout(() => rings(r.left + r.width / 2, r.top + r.height / 2), 260); stamp(res.line, false, res.tier); }
-    else { stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 420); stamp(res.line, true); }
+    if (value === 'none') { rings(r.left + r.width / 2, r.top + r.height / 2); stamp(res.line, false); }
+    else { if (value === 'more') { stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 420); } stamp(res.line, value === 'more'); }
+    updateMap(touched); await sleep(1100);
+  } else if (card.bolt && card.bolt.i === card.bolt.n) {
+    const tot = boltT.filter(Boolean).reduce((x, y) => x + y, 0);
+    stamp(tot ? `${card.bolt.n} in ${(tot / 1000).toFixed(1)} seconds.` : 'Lightning round done.', false);
+    updateMap(touched); await sleep(1000);
+  } else if (res.call) {
+    // the sealed call flips: what I called, on the pill and on the side I picked
+    const c = res.call, pill = stage.querySelector('.pl-seal'), tiles = [...stage.querySelectorAll('.tt-o')];
+    if (pill) { pill.classList.add('open', c.hit === true ? 'hit' : c.hit === false ? 'miss' : 'void'); pill.querySelector('span').textContent = c.hit == null ? c.line : c.said + (c.why ? ' ' + c.why : ''); }
+    const mine = c.v ? tiles[c.v === 'l' ? 0 : 1] : null; if (mine) { mine.classList.add('called'); mine.append(el('i', 'call-tag', 'My call')); }
+    if (c.hit === true) { const r = (mine || node || stage).getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); stamp(c.line, false); buzz([14, 50, 22]); }
+    else if (c.hit === false) { stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 420); stamp(c.line, true); buzz(30); }
+    updateMap(touched);
+    await sleep(c.hit == null ? 500 : c.why ? 1500 : 1150);
+  } else if (card.type === 'guess' && res.line && res.hit == null) {
+    stamp(res.line, true); updateMap(touched); await sleep(700);
+  } else if (card.type === 'guess' && res.hit != null) {
+    const r = (node || stage).getBoundingClientRect();
+    if (res.hit) { rings(r.left + r.width / 2, r.top + r.height / 2); if (res.tier === 'mythical' || card.opening) setTimeout(() => rings(r.left + r.width / 2, r.top + r.height / 2), 260); stamp(card.opening ? 'First try.' : res.line, false, res.tier); buzz([14, 50, 22]); }
+    else { stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 420); stamp(card.opening ? 'Close. One for you.' : res.line, true); buzz(30); }
     updateMap(touched);
     await sleep(900);
   } else {
@@ -470,6 +598,8 @@ async function submit(card, value, t, node) {
 }
 // each kind of answer has its own sound; guesses land with a chime that climbs through a streak, or a boing
 function answerSound(card, value, res) {
+  if (res.call && res.call.hit != null) { sfx('pick'); sfx(res.call.hit ? 'hit' : 'miss', { delay: .22, rate: res.call.hit ? 1.08 : 1 }); return; }
+  if (card.type === 'trio') { sfx(value === 'none' ? 'hit' : value === 'more' ? 'miss' : 'pick'); if (value === 'none') sfx('mythic', { delay: .18 }); return; }
   if (card.type === 'guess') {
     if (res.hit === true) { const i = card.streak?.i || 1; sfx('hit', { rate: 1 + .06 * Math.min(4, i - 1) }); if (res.tier === 'mythical') sfx('mythic', { delay: .18 }); }
     else if (res.hit === false) sfx('miss'); else sfx('meh');
@@ -501,17 +631,21 @@ async function showReward() {
 
 // ---------------------------------------------------------------- card builders
 function head(b, card, eyebrow) {
+  // Nov 19: a follow-up says what opened it ("Because you picked Dogs."), a clarifying question says what surprised me
+  if (card.why) b.append(whyLine(card.why));
   if (eyebrow) b.append(el('p', 'pl-eyebrow', eyebrow));
   const q = el('h1', 'pl-q', card.q); q.tabIndex = -1;
   if (card.art) { const r = el('div', 'pl-qrow'); r.append(pic(card.art, 'qa'), q); b.append(r); } else b.append(q);
   if (card.sub) b.append(el('p', 'pl-sub', card.sub));
   requestAnimationFrame(() => q.focus({ preventScroll: true }));
 }
+function whyLine(text) { const p = el('p', 'pl-why'); p.append(el('i', 'dot'), el('span', null, text)); return p; }
 // after Undo: the answer given last time stays marked, so keeping it or changing it is one tap
 function was(n) { if (!n) return; n.classList.add('was'); n.setAttribute('aria-pressed', 'true'); }
 function keys(text) { const p = el('p', 'pl-keys'); p.innerHTML = text; return p; }
 
 function buildTT(b, card, t, prev) {
+  if (card.sealed) { const p = el('p', 'pl-seal'); p.append(el('i', 'cardback'), el('span', null, 'My call is sealed.')); b.append(p); b.classList.add('pl-sealedq'); }
   head(b, card);
   const row = el('div', 'tt pl-body'), nodes = [];
   card.opts.forEach((o, i) => {
@@ -544,7 +678,13 @@ function buildReact(b, card, t, prev) {
   if (it.img.startsWith('art/')) { const c = credits.get(it.id); if (c) artCard.append(el('span', 'cr', `${c.provider || ''}`)); }
   const st = el('span', 'stampx'); artCard.append(st);
   const right = el('div');
-  right.append(el('p', 'pl-eyebrow', card.q));
+  if (card.bolt) {
+    wrap.classList.add('bolt');
+    const top = el('div', 'bolt-top'); top.append(el('span', 'gs-tag bolt-tag', `Lightning round · ${card.bolt.i} of ${card.bolt.n}`));
+    const clock = el('b', 'bolt-clock', '0.0s'); top.append(clock); right.append(top);
+    const t0 = performance.now(), tick = () => { if (!clock.isConnected || cur !== card) return; clock.textContent = ((performance.now() - t0) / 1000).toFixed(1) + 's'; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  } else right.append(el('p', 'pl-eyebrow', card.q));
   const name = el('h1', 'it-name', it.n); name.tabIndex = -1; right.append(name);
   const tried = card.opts.filter(o => o.group === 'tried'), fresh = card.opts.filter(o => o.group === 'new');
   const ans = el('div', 'ans'), row = el('div', 'ans-col');
@@ -583,7 +723,7 @@ function buildReact(b, card, t, prev) {
     box.append(chips, lock); ans.replaceChildren(box); sfx('tap2'); fit();
     keyOnce(k2 => { if (k2 === 'Enter') { lock.click(); return true; } });
   }
-  right.append(keys('<kbd>→</kbd> love, <kbd>←</kbd> not for me, or the number keys'));
+  right.append(keys(card.bolt ? '<kbd>→</kbd> love, <kbd>←</kbd> not for me, <kbd>↓</kbd> never heard' : '<kbd>→</kbd> love, <kbd>←</kbd> not for me, or the number keys'));
   wrap.append(artCard, right); b.append(wrap);
   requestAnimationFrame(() => name.focus({ preventScroll: true }));
   const all = [...tried, ...fresh];
@@ -591,6 +731,7 @@ function buildReact(b, card, t, prev) {
     if (key === 'ArrowRight' && byVal.love) { byVal.love.click(); return true; }
     if (key === 'ArrowLeft' && byVal.nope) { byVal.nope.click(); return true; }
     if (key === 'ArrowUp' && byVal.want) { byVal.want.click(); return true; }
+    if (key === 'ArrowDown' && card.bolt && byVal.unknown) { byVal.unknown.click(); return true; }
     const i = +key; if (i >= 1 && i <= all.length) { byVal[all[i - 1].value].click(); return true; }
   });
   swipe(artCard, st, dir => {
@@ -643,7 +784,7 @@ function buildTiles(b, card, t, prev) {
   const blocked = new Set(); let blk = null;
   const wishOn = () => [...chosen.values()].some(v => states[v - 1]?.s === 'wish');
   const count = () => {
-    const n = chosen.size; meta.textContent = n ? `${n} picked` : ''; done.textContent = n ? 'Done' : 'Skip for now'; done.classList.toggle('pri', n > 0);
+    const n = chosen.size; meta.textContent = n ? `${n} picked` : ''; done.textContent = n ? (card.trick ? 'Go on, guess' : 'Done') : 'Skip for now'; done.classList.toggle('pri', n > 0);
     if (n) none.classList.remove('was');
     // any "Someday" tile: ask once what's in the way (optional), then the person locks it all in with Done
     if (card.blockers && wishOn() && !blk) {
@@ -792,6 +933,7 @@ function buildGuess(b, card, t, prev) {
   const tagRow = el('div', 'gs-tags');
   tagRow.append(el('span', 'gs-tag' + (card.tier ? ' ' + card.tier : ''), card.tag || 'My guess'));
   if (card.streak && card.streak.n > 1) tagRow.append(el('span', 'gs-streak', `Guess streak · ${card.streak.i} of ${card.streak.n}`));
+  if (card.tries) tagRow.append(el('span', 'gs-streak', `Try ${card.tries.i} of ${card.tries.n}`));
   right.append(tagRow);
   if (card.tier) g.classList.add(card.tier);
   const q = el('h1', 'pl-q', card.q); q.tabIndex = -1; right.append(q);
@@ -802,6 +944,22 @@ function buildGuess(b, card, t, prev) {
   const nodes = card.opts.map((o, i) => { const p = el('button', 'pill' + (i === 0 ? ' love' : '')); p.type = 'button'; p.append(el('span', null, o.label), el('span', 'k', String(i + 1))); p.onclick = () => submit(card, o.value, t, art); t.watch(p, o.value); row.append(p); if (prev === o.value) was(p); return p; });
   ans.append(row); right.append(ans);
   g.append(art, right); b.append(g);
+  requestAnimationFrame(() => q.focus({ preventScroll: true }));
+  keyOnce(k => { const i = +k; if (i >= 1 && i <= nodes.length) { nodes[i - 1].click(); return true; } });
+}
+function buildTrio(b, card, t, prev) {
+  const tagRow = el('div', 'gs-tags'); tagRow.append(el('span', 'gs-tag', card.tag || 'Spot my mistake')); b.append(tagRow);
+  const q = el('h1', 'pl-q', card.q); q.tabIndex = -1; b.append(q);
+  b.append(el('p', 'pl-sub', 'Tap the one that’s wrong.'));
+  const box = el('div', 'opts trio pl-body');
+  const nodes = card.opts.map((o, i) => {
+    const n = el('button', 'op trio-o'); n.type = 'button';
+    if (o.img) n.append(pic(o.img)); n.append(el('span', null, o.label), el('i', 'n', String(i + 1)));
+    n.onclick = () => { n.classList.add('sel', 'wrong'); submit(card, o.value, t, n); }; t.watch(n, o.value); box.append(n); if (prev === o.value) was(n); return n;
+  });
+  b.append(box);
+  const x = el('div', 'tt-x'); card.extra.forEach(o => { const c = el('button', 'chip' + (o.value === 'none' ? ' pri' : ''), o.label); c.type = 'button'; c.onclick = () => submit(card, o.value, t, c); x.append(c); if (prev === o.value) was(c); });
+  b.append(x, keys('Number keys work too.'));
   requestAnimationFrame(() => q.focus({ preventScroll: true }));
   keyOnce(k => { const i = +k; if (i >= 1 && i <= nodes.length) { nodes[i - 1].click(); return true; } });
 }
@@ -822,11 +980,18 @@ async function showReading(r) {
     tr.forEach(x => st.append(el('span', null, x.label)));
     r.top.slice(0, 3).forEach(a => st.append(el('span', 'w2', a.name)));
     pnl.append(st); b.append(pnl);
-    if (r.guesses?.made) b.append(el('p', 'pl-fine', `${r.guesses.hits} of ${r.guesses.made} guesses right so far.`));
+    const sc = E.status(S).score;
+    if (sc.me + sc.you) b.append(el('p', 'pl-fine', `Neocast ${sc.me}, you ${sc.you}. ${sc.you > sc.me ? 'You’re hard to read. I like that.' : sc.me >= 2 * Math.max(1, sc.you) ? 'I’m reading you well.' : 'It’s close.'}`));
+    if (r.n === 1) { const ev = el('p', 'pl-sealed'); ev.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.6"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg>'; ev.append(el('span', null, 'I just sealed my first impression of you. We’ll open it at the end.')); b.append(ev); }
+    // from a friend's link (Dec 9): the match shows as soon as the big picture is in, not only at the very end
+    if (pal && r.n >= 2) { const pl = el('p', 'pal-line'); pl.dataset.palLine = ''; pl.append(el('b', null, palMatch(E.profile(S)).pct + '%'), el('span', null, 'alike with your friend so far. It sharpens as you go.')); b.append(pl); }
+    else if (pal && r.n === 1) b.append(el('p', 'pl-fine', 'One more chapter and I can tell you how alike you and your friend are.'));
     const act = el('div', 'pl-actions');
     const go = el('button', 'btn pri', 'Keep going'); go.type = 'button'; go.onclick = () => advance();
     const sv = el('button', 'btn', saveText()); sv.type = 'button'; sv.onclick = () => showFinish();
-    act.append(go, sv); b.append(act);
+    act.append(go, sv);
+    if (pal && r.n >= 2) { const sb = el('button', 'btn plain', 'Send yours back'); sb.type = 'button'; sb.dataset.share = ''; sb.onclick = () => sharePal(); act.append(sb); }
+    b.append(act);
   });
   updateMap(); undoButton(true);
   keyOnce(k => { if (k === 'Enter') { advance(); return true; } });
@@ -863,18 +1028,68 @@ async function showReveal(ended) {
     st.append(el('span', null, P.archetype.name.replace(/^The /, '')));
     P.traits.filter(x => Math.abs(x.v) > .4).slice(0, 2).forEach(x => st.append(el('span', 'w2', x.label)));
     side.append(st);
-    if (P.apps.use.length) { const m = el('div', 'glass mini'); m.append(el('h4', null, `${P.apps.use.length} apps on your map`)); const r = el('div', 'appsrow'); P.apps.use.slice(0, 18).forEach(a => r.append(pic('app/' + a.k))); m.append(r); side.append(m); }
-    if (P.estimates.length) {
+    // a friend's link: how alike you are comes first
+    if (pal) {
+      const M = palMatch(P), m = el('div', 'glass mini pal-m'); m.dataset.pal = '';
+      const big = el('div', 'pal-n'); big.append(el('b', 'g', M.pct + '%'), el('span', null, 'alike'));
+      m.append(el('h4', null, 'You and your friend'), big);
+      const lines = el('ul', 'pal-l');
+      if (M.same) lines.append(el('li', null, `You’re both ${pal.t.name}.`));
+      if (M.both.length) lines.append(el('li', null, `You both stand out on ${list(M.both.slice(0, 3))}.`));
+      if (M.them.length) lines.append(el('li', null, `They’re more into ${list(M.them.slice(0, 2))} than you.`));
+      if (!M.both.length && !M.same) lines.append(el('li', null, 'Different lives. Plenty to show each other.'));
+      m.append(lines);
+      if (M.forTwo) { const ft = el('p', 'pal-for'), tx = el('span'); ft.dataset.forTwo = ''; tx.append('For you two: ', el('b', null, M.forTwo.n), `. You both stand out on ${M.forTwo.areaName}.`); ft.append(pic(M.forTwo.img), tx); m.append(ft); }
+      side.append(m);
+    }
+    // a first pick (Dec 9): one thing they haven't told me about that the map says is theirs, and why
+    const fp = E.firstPick(S);
+    if (fp) {
+      // no percentage here: in simulation the engine's number for a single thing runs about ten points high, so the
+      // card gives the reason and leaves the score out
+      const m = el('div', 'glass mini pick-m'), r = el('div', 'pick-r'), tx = el('div'); m.dataset.pick = '';
+      tx.append(el('small', null, `${fp.verb} · ${fp.areaName}`), el('b', null, fp.n));
+      r.append(pic(fp.img), tx); m.append(el('h4', null, 'Your first pick'), r, el('p', null, fp.why)); side.append(m);
+    }
+    // the envelope (Nov 26): my first impression, sealed when the first chapter ended; they open it themselves
+    const imp = E.impression(S);
+    if (imp) {
+      const m = el('div', 'glass mini env-m'); m.dataset.envelope = '';
+      const shut = el('div', 'env-shut'); shut.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.6"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg>';
+      const tx = el('div'); tx.append(el('h4', null, 'The envelope'), el('p', null, `My first impression of you, sealed after ${imp.answers} answers.`));
+      const open = el('button', 'btn sm pri', 'Open it'); open.type = 'button';
+      shut.append(tx, open); m.append(shut);
+      open.onclick = () => {
+        const held = imp.k === P.archetype.k; sfx(held ? 'hit' : 'reveal', { vol: .8 });
+        const inside = el('div', 'env-open');
+        inside.append(el('small', null, `After ${imp.answers} answers, I took you for`), el('b', null, imp.name), el('p', null, held ? 'And it held, all the way to the end.' : `Then you showed me more. You turned out to be ${P.archetype.name}.`));
+        m.replaceChildren(el('h4', null, 'The envelope'), inside); m.classList.add('opened');
+        if (held) { const r = m.getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); }
+        fit();
+      };
+      side.append(m);
+    }
+    const cards = (pal ? 1 : 0) + (imp ? 1 : 0) + (fp ? 1 : 0), few = cards > 0;
+    if (cards >= 3) side.classList.add('tight');
+    // beside the ranking there is room for three cards: the friend, the pick and the envelope come first
+    if (P.apps.use.length && cards < 3) { const m = el('div', 'glass mini'); m.append(el('h4', null, `${P.apps.use.length} apps on your map`)); const r = el('div', 'appsrow'); P.apps.use.slice(0, cards >= 2 ? 8 : few ? 12 : 18).forEach(a => r.append(pic('app/' + a.k))); m.append(r); side.append(m); }
+    if (P.estimates.length && cards < 2) {
       const m = el('div', 'glass mini'); m.append(el('h4', null, 'My best guesses'));
-      const dl = el('dl'); P.estimates.slice(0, 6).forEach(e => { const dd = el('dd', null, e.value + ' '); dd.append(el('small', null, e.confirmed ? '' : '· estimate')); dl.append(el('dt', null, e.label), dd); });
+      const dl = el('dl'); P.estimates.slice(0, few ? 3 : 6).forEach(e => { const dd = el('dd', null, e.value + ' '); dd.append(el('small', null, e.confirmed ? '' : '· estimate')); dl.append(el('dt', null, e.label), dd); });
       m.append(dl); side.append(m);
     }
     grid.append(rw, side); b.append(grid);
     const act = el('div', 'pl-actions');
     const sv = el('button', 'btn pri xl', 'Save my map'); sv.type = 'button'; sv.onclick = () => showFinish();
     act.append(sv);
-    if (!ended) { const more = el('button', 'btn', 'Keep going'); more.type = 'button'; more.onclick = () => advance(); act.append(more); }
-    b.append(act, el('p', 'pl-fine', ended ? 'You answered everything I had. Save it and the app takes it from here.' : 'Every answer sharpens your map. You can keep going now or later.'));
+    const fine = el('p', 'pl-fine', ended ? 'You answered everything I had. Save it and the app takes it from here.' : 'Every answer sharpens your map. You can keep going now or later.');
+    // compare with a friend: the link shares your type and biggest areas, nothing else
+    const sh = el('button', 'btn share'); sh.type = 'button'; sh.dataset.share = ''; sh.dataset.label = pal ? 'Send yours back' : 'Compare with a friend';
+    sh.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.2"/><circle cx="16" cy="12" r="4.2"/></svg><span></span>';
+    sh.querySelector('span').textContent = sh.dataset.label; sh.querySelector('span').dataset.lbl = ''; sh.onclick = () => sharePal();
+    act.append(sh);
+    if (!ended) { const more = el('button', 'btn plain', 'Keep going'); more.type = 'button'; more.onclick = () => advance(); act.append(more); }
+    b.append(act, fine, el('p', 'pl-fine pal-note', 'Comparing shares your type, your biggest areas and the score. Nothing else leaves this device.'));
   });
   if (motion) { const r = panel.getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); }
   updateMap(); undoButton(true);
@@ -910,11 +1125,17 @@ async function showFinish() {
     const dl = el('button', 'glass mini more-c'); dl.type = 'button'; dl.append(pic(bank.guessArt?.download), el('b', null, 'Download my answers'), el('small', null, 'Everything you answered, as a file you keep.'));
     dl.onclick = download;
     const ai = el('a', 'glass mini more-c'); ai.href = `${D.live || 'https://neocast.live'}/start?path=headstart`; ai.append(pic(bank.guessArt?.ai), el('b', null, 'Use it with your AI'), el('small', null, 'Add Neocast to Claude or ChatGPT as a connector, and your assistant can use your map.'));
-    more.append(dl, ai); b.append(more);
+    const pc = el('button', 'glass mini more-c'); pc.type = 'button'; pc.dataset.share = '';
+    const pcl = el('b', null, pal ? 'Send yours back' : 'Compare with a friend'); pcl.dataset.lbl = '';
+    pc.append(pic(bank.guessArt?.share), pcl, el('small', null, 'Send your card. They play, then you see how alike you are.'));
+    pc.dataset.label = pal ? 'Send yours back' : 'Compare with a friend';
+    const fine2 = el('p', 'pl-fine pal-note');
+    pc.onclick = () => sharePal();
+    more.append(pc, dl, ai); b.append(more, fine2);
     const first = firstName(me);
     b.append(el('p', 'pl-fine', me
       ? `You’re signed in${first ? ' as ' + first : ''}. These answers join the map on your account. You can download or forget everything any time.`
-      : 'Free. Sign up with Google or email. If you already have a map, these answers join it. You can download or forget everything any time.'));
+      : 'Made from your answers, nothing else. Free. Sign up with Google or email. If you already have a map, these answers join it. You can download or forget everything any time.'));
   });
 }
 function download() {
@@ -944,7 +1165,7 @@ async function intro(resume) {
     b.classList.add('pl-intro');
     if (resume) {
       const fresh = S.answers - savedCards;
-      b.append(heading('Welcome back.', ''), el('p', 'lead', `You’re ${resume.answers} answers in.${savedCards && fresh > 0 ? ` ${fresh} of them ${fresh === 1 ? 'isn’t' : 'aren’t'} saved to your account yet.` : ''} Pick up where you left off?`));
+      b.append(heading('Welcome back.', ''), el('p', 'lead', `You’re ${resume.answers} answers in.${savedCards && fresh > 0 ? ` ${fresh} of them ${fresh === 1 ? 'isn’t' : 'aren’t'} saved to your account yet.` : ''}${pal ? ' Your friend’s map is waiting at the end.' : ''} Pick up where you left off?`));
       const act = el('div', 'pl-actions');
       const go = el('button', 'btn pri xl', 'Keep going'); go.type = 'button'; go.onclick = resumeGame;
       const sv = el('button', 'btn', savedCards && fresh > 0 ? `Save ${fresh} new` : saveText()); sv.type = 'button'; sv.onclick = () => showFinish();
@@ -955,13 +1176,31 @@ async function intro(resume) {
       return;
     }
     const h = el('h1'); h.append(...wordsOf('Let’s map your')); h.append(' '); const m = el('span', 'w'), wi = el('span', 'wi gt', 'life.'); wi.style.setProperty('--i', 3); m.append(wi); h.append(m);
-    b.append(h, el('p', 'lead', 'No apps to connect. No passwords. Answer on instinct and I’ll guess the rest.'));
-    const facts = el('div', 'facts'); ['About ten minutes', 'Save and start any time', 'Private to your account'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
+    if (pal) b.append(el('p', 'pl-eyebrow g pal-e', 'A friend sent you their map'));
+    b.append(h, el('p', 'lead', pal
+      ? 'Play yours, and at the end you’ll see how alike you two are. No apps to connect. No passwords.'
+      : 'No apps to connect. No passwords. Answer on instinct, and I’ll guess things you never told me.'));
+    // Nov 26: the game starts as a dare, with the little it can already see (the device and the clock, nothing else)
+    const mt = readMeta(), now = new Date(), hr = now.getHours();
+    const when = hr < 5 ? 'the middle of the night' : `${now.toLocaleDateString('en-US', { weekday: 'long' })} ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : hr < 21 ? 'evening' : 'night'}`;
+    const know = el('p', 'pl-know'); know.append(el('i', 'dot'), el('span', null, pal?.g
+      ? `I guessed ${pal.g[0]} of ${pal.g[1]} things about your friend. All I know about you: you’re on ${mt.device}.`
+      : `All I know so far: you’re on ${mt.device}, and it’s ${when} where you are.`)); b.append(know);
+    const facts = el('div', 'facts'); ['About ten minutes', 'Save and start any time', pal ? 'Compare at the end' : 'Private to your account'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
     const act = el('div', 'pl-actions');
-    const go = el('button', 'btn pri xl', 'Start'); go.type = 'button'; go.innerHTML = 'Start<svg class="arw" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
+    const go = el('button', 'btn pri xl', 'Try me'); go.type = 'button'; go.innerHTML = 'Try me<svg class="arw" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
     go.onclick = () => { window.__playT0 = performance.now(); sfx('start'); advance(); };
     act.append(go); b.append(act);
+    // Dec 9: two short ways in for someone without ten minutes
+    if (!pal) {
+      const quick = el('p', 'pl-quick'); quick.dataset.quick = ''; quick.append('Short on time?');
+      for (const [href, label, cls] of [['/play/rewind/', 'Your 2026, rewound', ''], ['/play/daily/', 'Today’s call', 'q2']]) { const a = el('a', cls); a.href = href; a.append(el('i'), label); quick.append(a); }
+      b.append(quick);
+    }
   });
+  // on a phone the short links never cost the welcome its map: if they make the screen tighten, they go
+  const quick = stage.querySelector('[data-quick]');
+  if (quick && innerWidth < 900 && stage.firstElementChild?.dataset.fit) { quick.remove(); fit(); }
   keyOnce(k => { if (k === 'Enter') { stage.querySelector('.btn.pri')?.click(); return true; } });
 }
 // Are you sure? It says how many answers go, and that saved ones stay; Keep going is the default (Enter, Escape)
@@ -994,6 +1233,7 @@ async function boot() {
   bank = await r.json();
   for (const c of bank.credits || []) credits.set(c.id, c);
   E = createEngine(bank);
+  pal = readPal();
   const cont = readContinue(), local = cont ? null : readLocal();
   const meta = readMeta();
   if (cont) {
@@ -1003,7 +1243,7 @@ async function boot() {
     S = E.session({ seed: local.seed, meta: local.meta || meta, log: local.log });
     savedCards = Math.min(S.answers, local.saved || 0); savedAtMs = local.savedAtMs || 0;
   } else S = E.session({ seed: (Math.random() * 1e9) | 0, meta });
-  window.__play = { E, get S() { return S; }, get daily() { return daily; }, step, showFinish, showReward, download, show: async id => { const c = E.cardFor(S, id); if (c) await showCard(c); return !!c; }, showReading, showReveal, undo, snd: SND };
+  window.__play = { E, get S() { return S; }, get daily() { return daily; }, step, showFinish, showReward, download, show: async id => { const c = E.cardFor(S, id); if (c) await showCard(c); return !!c; }, showReading, showReveal, showCard, undo, snd: SND, get pal() { return pal; }, palCode: () => palCode(E.profile(S)), myCard, palMatch: () => palMatch(E.profile(S)) };
   dots(0); updateMap(); mountMap(true);
   // the first chapter's pictures, ahead of time
   for (const c of bank.cards) if (c.type === 'tt') for (const o of c.opts) if (o.img && o.img.startsWith('e/')) { const i = new Image(); i.src = D.base + o.img + '.webp'; }

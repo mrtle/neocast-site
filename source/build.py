@@ -55,9 +55,12 @@ print('built index.html', len(out), 'bytes', len(cats), 'categories', len(apps),
 SESH = 'https://sesh-production-6061.up.railway.app'
 def h8(path): return hashlib.sha256((R / path).read_bytes()).hexdigest()[:8]
 eng = h8('assets/play/engine.mjs')
-pj = R / 'assets/play/play.js'
-pjs = re.sub(r"from './engine\.mjs(\?v=[0-9a-f]+)?'", f"from './engine.mjs?v={eng}'", pj.read_text())
-pj.write_text(pjs)
+kit = h8('assets/play/kit.mjs')   # Dec 9 2026: the share cards and helpers the game shares with the two short pages
+for _n in ('play.js', 'rewind.js', 'daily.js'):
+    _f = R / 'assets/play' / _n
+    _t = re.sub(r"from './engine\.mjs(\?v=[0-9a-f]+)?'", f"from './engine.mjs?v={eng}'", _f.read_text())
+    _t = re.sub(r"from './kit\.mjs(\?v=[0-9a-f]+)?'", f"from './kit.mjs?v={kit}'", _t)
+    _f.write_text(_t)
 playdata = {
     'bank': '/' + ver('assets/play/bank.json'), 'base': '/assets/play/', 'sesh': SESH,
     'mod': '/' + ver('assets/map3d.js'), 'glyphs': '/' + mapdata['glyphs'], 'poster': '/' + mapdata['poster'],
@@ -88,3 +91,55 @@ cred = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 <body><main><h1>Image credits.</h1><p>Food, places, activities and objects are <a href="https://github.com/microsoft/fluentui-emoji">Microsoft Fluent Emoji</a> (MIT License, Copyright (c) Microsoft Corporation). App icons are the apps’ official App Store artwork and belong to their owners; Neocast isn’t affiliated with them. Photos of people and titles:</p><ul>{rows}</ul><p><a href="/play/">Back to the game</a></p></main></body></html>"""
 (R / 'play' / 'credits.html').write_text(cred)
 print('built play/credits.html', len(bankj.get('credits', [])), 'credits')
+
+# ---------- the two short pages (Dec 9 2026): Your 2026, rewound and the daily call ----------
+# Both live under /play/ so neocast.live serves them as it serves the game (deploy/Caddyfile), with short addresses
+# (/rewind/, /daily/) that forward to them. Everything they do happens in the browser.
+SOLO_SFX = ('start', 'tap', 'tap2', 'pick', 'hit', 'miss', 'reveal', 'done')
+solodata = {
+    'base': '/assets/play/', 'lockup': '/assets/brand/neocast-lockup-black.svg', 'bank': playdata['bank'],
+    'engine': '/' + ver('assets/play/engine.mjs'), 'apps600': playdata['apps600'],
+    'sfx': {k: v for k, v in playdata['sfx'].items() if k in SOLO_SFX},
+}
+SOLO = {
+    'rewind': {
+        'TITLE': 'Your 2026, rewound | Neocast',
+        'DESC': 'Ten questions about your year. Three cards to keep. Neocast calls some of your answers before you give them. Nothing to connect.',
+        'OG_TITLE': 'Your 2026, rewound.', 'OG_DESC': 'Ten questions. Three cards to keep. Made from your answers, nothing else.',
+        'OG_IMG': 'https://neocast.us/assets/img/og-rewind.png', 'SCRIPT': 'rewind.js',
+        'NAV': '<a class="signin so-nav" href="/play/daily/">Today’s call</a><a class="btn sm" href="/play/">Map your life</a>',
+        'HUD': '<span class="so-prog" data-prog role="img" aria-label="Question 1 of 10"></span>',
+    },
+    'daily': {
+        'TITLE': 'Today’s call | Neocast',
+        'DESC': 'One question a day. Neocast seals its call before you answer. Keep a streak, keep score, see if it can guess you.',
+        'OG_TITLE': 'Can it guess you today?', 'OG_DESC': 'One question a day. The call is sealed before you answer.',
+        'OG_IMG': 'https://neocast.us/assets/img/og.png', 'SCRIPT': 'daily.js',
+        'NAV': '<a class="signin so-nav" href="/play/rewind/">Your 2026, rewound</a><a class="btn sm" href="/play/">Map your life</a>',
+        'HUD': '<span class="so-chip" data-streak hidden></span>',
+    },
+}
+ssrc = (S / 'solo.src.html').read_text()
+for name, f in SOLO.items():
+    out2 = ssrc
+    canon = f'https://neocast.us/play/{name}/'
+    for k, val in {**f, 'CANON': canon, 'SCRIPT': '/' + ver('assets/play/' + f['SCRIPT']), 'SOLO_DATA': json.dumps(solodata, separators=(',', ':')).replace('</', '<\\/')}.items():
+        assert f'<!--{k}-->' in out2, k
+        out2 = out2.replace(f'<!--{k}-->', val if k in ('NAV', 'HUD', 'SOLO_DATA', 'SCRIPT', 'CANON', 'OG_IMG') else html.escape(val, quote=True))
+    for n in ('site.css', 'play/play.css', 'play/solo.css'):
+        assert f'/assets/{n}"' in out2, n
+        out2 = out2.replace(f'/assets/{n}"', f'/assets/{n}?v={h8("assets/" + n)}"')
+    (R / 'play' / name).mkdir(parents=True, exist_ok=True)
+    (R / 'play' / name / 'index.html').write_text(out2)
+    # the short address: a page that forwards, with the same preview for links people share
+    stub = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(f['TITLE'])}</title>
+<link rel="canonical" href="{canon}"><meta property="og:site_name" content="Neocast"><meta property="og:title" content="{html.escape(f['OG_TITLE'], quote=True)}"><meta property="og:description" content="{html.escape(f['OG_DESC'], quote=True)}"><meta property="og:url" content="{canon}"><meta property="og:image" content="{f['OG_IMG']}"><meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0; url=/play/{name}/"><script>location.replace('/play/{name}/' + location.search + location.hash)</script></head>
+<body><p><a href="/play/{name}/">{html.escape(f['OG_TITLE'])}</a></p></body></html>
+"""
+    (R / name).mkdir(exist_ok=True)
+    (R / name / 'index.html').write_text(stub)
+    print('built', f'play/{name}/index.html', len(out2), 'bytes, and', f'{name}/index.html')
+(R / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    + ''.join(f'  <url><loc>https://neocast.us{u}</loc></url>\n' for u in ('/', '/play/rewind/', '/play/daily/')) + '</urlset>\n')
+(R / 'robots.txt').write_text('User-agent: *\nAllow: /\n\nSitemap: https://neocast.us/sitemap.xml\n')

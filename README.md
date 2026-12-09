@@ -7,12 +7,26 @@ Earlier versions: v5 (the map-only landing) is commit `5faf8f7`; the full v4 pag
 
 ## Every push ships everywhere
 
-Martin’s rules: every change here also goes to Vedant’s repo, `VedSoni-dev/neocast` (Oct 30, 2026), and “update the game in every push” (Nov 5, 2026). The landing and the whole life map game (`/play`: engine, page, styles, bank, looks, sounds) run in three places: here (neocast.us), neocast.live (`apps/neocast`) and the account app, which replays saved games with the same engine and bank (`apps/sesh/web/public/play`). Every push:
+Martin’s rules: every change here also goes to Vedant’s repo, `VedSoni-dev/neocast` (Oct 30, 2026), and “update the game in every push” (Nov 5, 2026). The landing and the whole life map game (`/play`: engine, page, styles, bank, looks, sounds) run in three places: here (neocast.us, GitHub Pages), neocast.live (built from this repo too, see below) and the account app, which replays saved games with the same engine and bank (`apps/sesh/web/public/play` in Vedant’s repo). Every push:
 
 1. `python3 source/build.py`, then commit and push `main` here.
 2. In a clone of Vedant’s repo, pull `main` and look for concurrent work on the same files first.
 3. `python3 source/sync_vedant.py <that clone>` copies everything (keeping that repo’s local edits: account links on app.neocast.live, the custom cursor off) and exits 1 if anything still differs; `--check` only checks.
-4. Commit and push `main` there. neocast.live goes live only once Railway deploys it, which needs someone signed in to the Neocast Railway project.
+4. Commit and push `main` there. Railway deploys the account app (`apps/sesh`) and the backend (`apps/neocast`) from it when their folders change.
+
+**How neocast.live gets this site** (Vedant’s `docs/DEPLOYMENT.md`, Oct 30, 2026): the landing, `/assets` and `/play` on neocast.live come from this repo’s `main`, built with the root `Dockerfile` and `deploy/Caddyfile` on the Railway service `neocast-site`; every other path goes to the backend. Railway can’t watch this repo itself, so a check on Vedant’s laptop looks at `main` every two minutes and deploys a new commit. It only runs while his laptop and that check are on: if neocast.live lags (compare `play.js?v=` on neocast.live/play with neocast.us/play), ask Vedant, then push a new commit here once he says the check is running (Nov 24, 2026: the Nov 19 commits waited until then).
+
+## December 9, 2026: the year-end way in, a daily call, a card to share
+
+Built from the Dec 9 product research (“Making Neocast win”): ship what a static site and a client-side game can ship now.
+
+- **Your 2026, rewound** (`/play/rewind/`, short address `/rewind/`; `assets/play/rewind.js`): ten questions about the year. Pick the three parts that filled it, name the one thing in each, answer five this-or-thats that Neocast calls first (the game’s sealed call), pick one word. It ends in three cards to keep, one card for the whole year, and one call about 2027 that opens on January 1. Everything is made from the answers given there and stays in the browser (`localStorage` key `neocast.rewind.2026`); nothing is sent anywhere. If the life map game was played on the same device, its map sharpens the calls (read only).
+- **The daily call** (`/play/daily/`, short address `/daily/`; `assets/play/daily.js`): one of the game’s this-or-thats a day, the same for everyone (a fixed shuffle by date), with the call sealed first, a day streak, a running score and a share line that gives nothing away. Key `neocast.daily.v1`.
+- **A card to share** (`assets/play/kit.mjs`): `drawCard` draws a PNG in the browser (paper and glow, the lockup file as it is, Manrope, the one gradient); `openSheet` shows it with Share (where the phone can share a file), Save image and Copy link. The game’s card carries the score (“13 of 26 things Neocast guessed about me before I said them.”, or how many it got wrong for someone hard to read), the type and the three biggest areas; its link is the same compare link as before, now with the score in it.
+- **The game** (`assets/play/play.js`, `engine.mjs`): the reveal shows **Your first pick** (`E.firstPick`: one thing they haven’t been asked about that the map puts well above the usual odds, with the reason from their own answers; no percentage, because in simulation the engine’s number for a single thing runs about ten points high). Someone who came from a friend’s link sees what the game scored on their friend at the welcome, how alike they are from the second reading on, and one thing for the two of them at the reveal. The welcome has two short ways in. `E.leanOf` is the daily call’s always-on lean. The odds lines no longer say “most people”.
+- **The landing:** “Start from Scratch” opens `/play/` on this site (it used to go through the backend’s `/start?path=scratch`, which only forwards to `/play`, so neocast.us visitors landed on whatever build neocast.live had). A “New · Your 2026, rewound” pill sits in the header on wide screens and under the hero button on phones tall enough to keep it clear of the map; the chooser has one line for people with a minute.
+- **Where they are served:** both pages live under `/play/` so neocast.live serves them the way it serves the game (`deploy/Caddyfile` only serves `/`, `/play*` and `/assets/*` from this repo). The short addresses work on neocast.us (GitHub Pages).
+- **Not here on purpose:** prices, a founding-member page, a waitlist and anything that counts visits. They need a decision or a place to store data; see the research report.
 
 ## Version 10 (Oct 27, 2026): add every app you use
 
