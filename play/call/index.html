@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Call it | Neocast</title>
+<meta name="description" content="Read a stranger in seven calls. Neocast calls them too. Then dare a friend to read you.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://neocast.us/play/call/">
+<meta property="og:site_name" content="Neocast">
+<meta property="og:title" content="Can you read me?">
+<meta property="og:description" content="Seven calls. Neocast calls them too.">
+<meta property="og:url" content="https://neocast.us/play/call/">
+<meta property="og:image" content="https://neocast.us/assets/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F6F3F0">
+<link rel="icon" href="/favicon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="/assets/play/kit.mjs?v=042d5d4f">
+<link rel="modulepreload" href="/assets/play/engine.mjs?v=dd6282a2">
+<link rel="preload" as="fetch" crossorigin href="/assets/play/bank.json?v=f454da77">
+<link rel="preload" as="fetch" crossorigin href="/assets/play/call.json?v=1fc57383">
+<script>(function(d){d.classList.add('js');try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)d.classList.add('motion')}catch(e){}})(document.documentElement)</script>
+<link rel="stylesheet" href="/assets/site.css?v=67dfbf27">
+<link rel="stylesheet" href="/assets/play/play.css?v=8b05878f">
+<link rel="stylesheet" href="/assets/play/solo.css?v=53dd150b">
+<link rel="stylesheet" href="/assets/play/call.css?v=ef3d17eb">
+</head>
+<body class="play call">
+<header class="bar solid" data-bar>
+  <a class="brand" href="/" aria-label="Neocast home">
+    <img src="/assets/brand/neocast-lockup-black.svg" alt="Neocast" width="1780" height="285">
+  </a>
+  <div class="bar-r">
+    <span class="ci-score" data-score hidden><i>You</i><b data-score-you>0</b><span class="sep" aria-hidden="true"></span><b data-score-nc>0</b><i>Neocast</i></span>
+    <span class="so-chip" data-streak hidden></span>
+    <button class="pl-snd" type="button" data-sound aria-pressed="true" aria-label="Sound on. Mute" title="Mute">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M11 5 6.2 9H3v6h3.2l4.8 4z"/><path class="wav" d="M15.4 8.7a4.7 4.7 0 0 1 0 6.6M18.3 5.8a8.8 8.8 0 0 1 0 12.4"/><path class="mx" d="m15.5 9.5 5 5m0-5-5 5"/></svg>
+    </button>
+  </div>
+</header>
+<main class="pl solo ci-main">
+  <section class="pl-stage" data-stage>
+    <div class="pl-card" data-card>
+      <div class="ci-load" aria-hidden="true"><i></i><i></i><i></i></div>
+      <noscript><p class="pl-sub">This page needs JavaScript. <a href="/">Back to Neocast</a>.</p></noscript>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="call-data">{"base":"/assets/play/","bank":"/assets/play/bank.json?v=f454da77","content":"/assets/play/call.json?v=1fc57383","apps600":["/assets/img/apps600/atlas-0.webp?v=efbb7c7b","/assets/img/apps600/atlas-1.webp?v=20c28f29","/assets/img/apps600/atlas-2.webp?v=97a3e1ff","/assets/img/apps600/atlas-3.webp?v=9715152d","/assets/img/apps600/atlas-4.webp?v=4052f61d"],"sfx":{"done":"/assets/play/sfx/done.mp3?v=cec803fa","hit":"/assets/play/sfx/hit.mp3?v=09549348","miss":"/assets/play/sfx/miss.mp3?v=47819369","pick":"/assets/play/sfx/pick.mp3?v=19caa864","reveal":"/assets/play/sfx/reveal.mp3?v=d8d5c623","reward":"/assets/play/sfx/reward.mp3?v=1cc36583","start":"/assets/play/sfx/start.mp3?v=c69fa59d","tap":"/assets/play/sfx/tap.mp3?v=907ba96b","tap2":"/assets/play/sfx/tap2.mp3?v=01187319"}}</script>
+<script type="module" src="/assets/play/call.js?v=a9f746b2"></script>
+</body>
+</html>

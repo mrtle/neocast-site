@@ -70,7 +70,7 @@ SESH = 'https://sesh-production-6061.up.railway.app'
 def h8(path): return hashlib.sha256((R / path).read_bytes()).hexdigest()[:8]
 eng = h8('assets/play/engine.mjs')
 kit = h8('assets/play/kit.mjs')   # Dec 9 2026: the share cards and helpers the game shares with the two short pages
-for _n in ('play.js', 'rewind.js', 'daily.js'):
+for _n in ('play.js', 'rewind.js', 'daily.js', 'call.js'):
     _f = R / 'assets/play' / _n
     _t = re.sub(r"from './engine\.mjs(\?v=[0-9a-f]+)?'", f"from './engine.mjs?v={eng}'", _f.read_text())
     _t = re.sub(r"from './kit\.mjs(\?v=[0-9a-f]+)?'", f"from './kit.mjs?v={kit}'", _t)
@@ -103,7 +103,7 @@ bankj = json.loads((R / 'assets/play/bank.json').read_text())
 rows = ''.join(f'<li><a href="{_h.escape(c.get("source") or "")}">{_h.escape(c.get("title") or c["id"])}</a> via {_h.escape(c.get("provider") or "")}. {_h.escape(c.get("license") or "")}</li>' for c in bankj.get('credits', []))
 cred = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Image credits | Neocast</title><meta name="robots" content="noindex">
 <link rel="stylesheet" href="/assets/site.css?v={h8('assets/site.css')}"><style>main{{max-width:760px;margin:0 auto;padding:110px 24px 80px}}h1{{font-size:44px;letter-spacing:-.04em;margin:0 0 18px}}li{{margin:6px 0;font-size:15px}}a{{color:inherit}}p{{color:var(--ink-2)}}</style></head>
-<body><main><h1>Image credits.</h1><p>Food, places, activities and objects are <a href="https://github.com/microsoft/fluentui-emoji">Microsoft Fluent Emoji</a> (MIT License, Copyright (c) Microsoft Corporation). App icons are the apps’ official App Store artwork and belong to their owners; Neocast isn’t affiliated with them. Photos of people and titles:</p><ul>{rows}</ul><p><a href="/play/">Back to the game</a></p></main></body></html>"""
+<body><main><h1>Image credits.</h1><p>Food, places, activities, objects and the people drawn as emoji are <a href="https://github.com/microsoft/fluentui-emoji">Microsoft Fluent Emoji</a> (MIT License, Copyright (c) Microsoft Corporation). App icons are the apps’ official App Store artwork and belong to their owners; Neocast isn’t affiliated with them. Photos of people and titles:</p><ul>{rows}</ul><p><a href="/play/">Back to the game</a></p></main></body></html>"""
 (R / 'play' / 'credits.html').write_text(cred)
 print('built play/credits.html', len(bankj.get('credits', [])), 'credits')
 
@@ -155,6 +155,28 @@ for name, f in SOLO.items():
     (R / name).mkdir(exist_ok=True)
     (R / name / 'index.html').write_text(stub)
     print('built', f'play/{name}/index.html', len(out2), 'bytes, and', f'{name}/index.html')
+# ---------- Call it (Dec 10 2026): a preview at /play/call/, not linked from anywhere, not in the sitemap ----------
+# Seven calls on a made-up stranger (or a friend whose picks came inside a link), with Neocast calling them too.
+# The page, its script and styles, the people and the extra this-or-thats (assets/play/call.json) and the people's
+# pictures (assets/play/p, Fluent emoji). Everything happens in the browser.
+CALL_SFX = ('start', 'tap', 'tap2', 'pick', 'hit', 'miss', 'reveal', 'reward', 'done')
+calldata = {
+    'base': '/assets/play/', 'bank': playdata['bank'], 'content': '/' + ver('assets/play/call.json'), 'apps600': playdata['apps600'],
+    'sfx': {k: v for k, v in playdata['sfx'].items() if k in CALL_SFX},
+}
+csrc = (S / 'call.src.html').read_text()
+# what the script will ask for, asked for with the page: its two modules, the card bank and the people
+callpre = ''.join(f'<link rel="modulepreload" href="/assets/play/{n}.mjs?v={v}">\n' for n, v in (('kit', kit), ('engine', eng))) \
+    + ''.join(f'<link rel="preload" as="fetch" crossorigin href="{u}">\n' for u in (calldata['bank'], calldata['content']))
+for k, val in {'CALL_DATA': json.dumps(calldata, separators=(',', ':')).replace('</', '<\\/'), 'SCRIPT': '/' + ver('assets/play/call.js'), 'PRELOAD': callpre.rstrip()}.items():
+    assert f'<!--{k}-->' in csrc, k
+    csrc = csrc.replace(f'<!--{k}-->', val)
+for n in ('site.css', 'play/play.css', 'play/solo.css', 'play/call.css'):
+    assert f'/assets/{n}"' in csrc, n
+    csrc = csrc.replace(f'/assets/{n}"', f'/assets/{n}?v={h8("assets/" + n)}"')
+(R / 'play' / 'call').mkdir(parents=True, exist_ok=True)
+(R / 'play' / 'call' / 'index.html').write_text(counted(csrc))
+print('built play/call/index.html', len(csrc), 'bytes')
 # ---------- the reading pages (Dec 9 2026): a page per app, the game's types, founding members ----------
 exec(compile((S / 'pages.py').read_text(), str(S / 'pages.py'), 'exec'))
 (R / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

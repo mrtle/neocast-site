@@ -62,6 +62,13 @@ TEXT.update({
     'source/data/make_connect_pages.py': (A / 'site-source/pages-data/make_connect_pages.py', None),
     'source/data/connect-pages.json': (A / 'site-source/pages-data/connect-pages.json', None),
 })
+# Dec 10 2026: Call it, a preview at /play/call/ (seven calls on a stranger or a friend; nothing linked to it yet):
+# the page, its script, styles and content, and what builds it. The people's pictures are in BINARY below.
+TEXT.update({
+    'assets/play/call.js': (A / 'public/assets/play/call.js', None), 'assets/play/call.css': (A / 'public/assets/play/call.css', None),
+    'assets/play/call.json': (A / 'public/assets/play/call.json', None),
+    'play/call/index.html': (A / 'public/play/call/index.html', None), 'source/call.src.html': (A / 'site-source/call.src.html', None),
+})
 PAGES = sorted((S / 'play/connect').rglob('index.html')) + sorted((S / 'play/types').rglob('index.html')) + [S / 'play/founding/index.html']
 for f in PAGES:
     rel = f.relative_to(S); TEXT[str(rel)] = (A / 'public' / rel, None)
@@ -70,6 +77,7 @@ STALE = [f for d in ('connect', 'types') if (A / 'public/play' / d).is_dir() for
 BINARY = [(f, A / 'public/assets/play/sfx' / f.name) for f in sorted((S / 'assets/play/sfx').glob('*.mp3'))]
 # the game's pictures (Fluent 3D emoji): new questions bring new ones (Nov 19)
 BINARY += [(f, A / 'public/assets/play/e' / f.name) for f in sorted((S / 'assets/play/e').glob('*.webp'))]
+BINARY += [(f, A / 'public/assets/play/p' / f.name) for f in sorted((S / 'assets/play/p').glob('*.webp'))]   # Call it: the people (Fluent emoji)
 BINARY += [(f, A / 'site-source/play' / f.name) for f in sorted((S / 'source/play').iterdir()) if f.is_file()]
 BINARY += [(S / 'assets/img/og-rewind.png', A / 'public/assets/img/og-rewind.png')]   # the rewind's link preview
 
