@@ -98,7 +98,11 @@ export function createEngine(bank) {
     if (!COVERS.has(c.id)) COVERS.set(c.id, []); COVERS.get(c.id).push([o.value, id]);
   }
   const covered = (S, id) => S.covered.has(id);
-  const CORE = 66;   // answers before the core map is "done" (about ten minutes); the game can always go on
+  // Dec 9 2026 (Martin: "Make the game a lot better"): the road to the reveal is about fifty answers, not seventy to
+  // eighty. Each chapter is a number of questions (guesses and rounds come on top): eight for the opening act (its
+  // first reading lands two questions sooner), eight for the big picture, eight for the lanes, four for the edges,
+  // then the last guesses. The game can always go on after.
+  const QUOTA = { 1: 8, 2: 8, 3: 8, 4: 4 };
 
   // ------------------------------------------------------------------ state
   function session(init = {}) {
@@ -114,7 +118,7 @@ export function createEngine(bank) {
     for (const t of bank.traits) S.T[t.k] = [0, .35];
     S.r = rng(S.seed);
     applyMeta(S);
-    if (init.log) for (const e of init.log) replayOne(S, e);
+    if (init.log) { S._re = true; for (const e of init.log) replayOne(S, e); S._re = false; }
     return S;
   }
   // what the browser says: the device and the hour are weak evidence, never facts on their own
@@ -326,6 +330,7 @@ export function createEngine(bank) {
     const base = { id: `guess:${kind}:${subj}`, type: 'guess', kind, chapter: S.chapter, sub: `I’m ${pct}% sure.`, p,
       tag: TIER[extra.tier] || 'My guess', tier: extra.tier || null, streak: extra.streak || null, img: bank.guessArt?.[kind] || null };
     if (kind === 'trait') { const k = subj.slice(0, -1); base.img = bank.traitArt?.[k]?.[subj.endsWith('+') ? 0 : 1] || null; }
+    if (!S._re) { const bc = guessBecause(S, kind, subj); if (bc.length) base.because = bc; }   // Dec 9: the answers behind it
     if (kind === 'home') {
       const h = HOME[subj]; if (!h) return null;
       const opts = [{ value: 'yes', label: 'That’s right' }];
@@ -333,16 +338,16 @@ export function createEngine(bank) {
       opts.push({ value: 'else', label: 'Somewhere else' }, { value: 'skip', label: 'Rather not say' });
       return { ...base, q: `I bet you live ${/Coast$/.test(h[1]) ? 'on' : 'in'} ${h[1]}.`, opts };
     }
-    if (kind === 'app') { const a = APP.get(subj); return { ...base, q: `I bet ${a.n} is on your phone.`, img: 'app/' + a.k, opts: [{ value: 'yes', label: 'Yes, it is' }, { value: 'used', label: 'Used to be' }, { value: 'no', label: 'Nope' }] }; }
-    if (kind === 'item') { const it = ITEM.get(subj); return { ...base, q: `Bet you’re into ${it.n}.`, img: it.img, item: { n: it.n, kind: it.kind }, opts: [{ value: 'love', label: 'Called it' }, { value: 'like', label: 'It’s fine' }, { value: 'nope', label: 'Not for me' }, { value: 'unknown', label: 'Never tried it' }] }; }
+    if (kind === 'app') { const a = APP.get(subj); if (!a) return null; return { ...base, q: `I bet ${a.n} is on your phone.`, img: 'app/' + a.k, opts: [{ value: 'yes', label: 'Yes, it is' }, { value: 'used', label: 'Used to be' }, { value: 'no', label: 'Nope' }] }; }
+    if (kind === 'item') { const it = ITEM.get(subj); if (!it) return null; return { ...base, q: `Bet you’re into ${it.n}.`, img: it.img, item: { n: it.n, kind: it.kind }, opts: [{ value: 'love', label: 'Called it' }, { value: 'like', label: 'It’s fine' }, { value: 'nope', label: 'Not for me' }, { value: 'unknown', label: 'Never tried it' }] }; }
     if (kind === 'noapp') { const a = APP.get(subj); if (!a) return null; return { ...base, q: `Bet ${a.n} isn’t on your phone.`, img: 'app/' + a.k, opts: [{ value: 'no', label: 'Called it' }, { value: 'used', label: 'Not anymore' }, { value: 'yes', label: 'It is, actually' }] }; }
     if (kind === 'not') { const it = ITEM.get(subj); if (!it) return null; return { ...base, q: NOT_LINES[[...subj].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % NOT_LINES.length](it.n), img: it.img, item: { n: it.n, kind: it.kind }, opts: [{ value: 'nope', label: 'Called it' }, { value: 'unknown', label: 'Never tried it' }, { value: 'like', label: 'It’s fine' }, { value: 'love', label: 'Actually, I love it' }] }; }
-    if (kind === 'trait') { const t = TR.get(subj.slice(0, -1)), hi = subj.endsWith('+'); return { ...base, q: `You’re ${hi ? t.yhi : t.ylo}. Right?`, opts: [{ value: 'yes', label: 'That’s me' }, { value: 'some', label: 'Sometimes' }, { value: 'no', label: 'Not really' }] }; }
-    if (kind === 'area') { const A = AREA.get(subj); return { ...base, q: `${cap(A.miss)} is a big part of your life.`, img: 'glyph/' + A.g, opts: [{ value: 'yes', label: 'So true' }, { value: 'some', label: 'Kind of' }, { value: 'no', label: 'Not really' }] }; }
-    if (kind === 'age') return { ...base, q: `I’m guessing you were born in ${AGE_LABEL[subj]}.`, opts: [{ value: 'yes', label: 'Yes' }, { value: 'earlier', label: 'Earlier' }, { value: 'later', label: 'Later' }, { value: 'skip', label: 'Rather not say' }] };
+    if (kind === 'trait') { const t = TR.get(subj.slice(0, -1)), hi = subj.endsWith('+'); if (!t) return null; return { ...base, q: `You’re ${hi ? t.yhi : t.ylo}. Right?`, opts: [{ value: 'yes', label: 'That’s me' }, { value: 'some', label: 'Sometimes' }, { value: 'no', label: 'Not really' }] }; }
+    if (kind === 'area') { const A = AREA.get(subj); if (!A) return null; return { ...base, q: `${cap(A.miss)} is a big part of your life.`, img: 'glyph/' + A.g, opts: [{ value: 'yes', label: 'So true' }, { value: 'some', label: 'Kind of' }, { value: 'no', label: 'Not really' }] }; }
+    if (kind === 'age') return !AGE_LABEL[subj] ? null : { ...base, q: `I’m guessing you were born in ${AGE_LABEL[subj]}.`, opts: [{ value: 'yes', label: 'Yes' }, { value: 'earlier', label: 'Earlier' }, { value: 'later', label: 'Later' }, { value: 'skip', label: 'Rather not say' }] };
     if (kind === 'edu') return { ...base, q: 'I’d guess you went to college.', opts: [{ value: 'yes', label: 'Yes' }, { value: 'grad', label: 'Grad school too' }, { value: 'now', label: 'I’m in school now' }, { value: 'no', label: 'Didn’t go' }, { value: 'skip', label: 'Rather not say' }] };
     if (kind === 'budget') { const b = budgetBand(S); return { ...base, q: `Your money style: ${b.label.toLowerCase()}.`, sub: 'Close?', opts: [{ value: 'yes', label: 'Spot on' }, { value: 'tighter', label: 'Tighter than that' }, { value: 'looser', label: 'Looser than that' }, { value: 'skip', label: 'Rather not say' }] }; }
-    if (kind === 'arch') { const a = bank.archetypes.find(x => x.k === subj); return { ...base, q: `You’re ${a.name}.`, sub: a.line, opts: [{ value: 'yes', label: 'That’s me' }, { value: 'some', label: 'Kind of' }, { value: 'no', label: 'Not at all' }] }; }
+    if (kind === 'arch') { const a = bank.archetypes.find(x => x.k === subj); if (!a) return null; return { ...base, q: `You’re ${a.name}.`, sub: a.line, opts: [{ value: 'yes', label: 'That’s me' }, { value: 'some', label: 'Kind of' }, { value: 'no', label: 'Not at all' }] }; }
     if (kind === 'phone') return { ...base, q: `You’re on ${subj === 'iPhone' ? 'an iPhone' : 'Android'}.`, opts: [{ value: 'yes', label: 'Yep' }, { value: 'no', label: 'Nope' }] };
     return null;
   }
@@ -567,6 +572,87 @@ export function createEngine(bank) {
     if (S.tells.length > 30) S.tells.shift();
   }
 
+  // ------------------------------------------------------------------ Dec 9 2026: receipts
+  // What the answers so far said about a trait or a part of life, read back from the log in their own words
+  // ("2 a.m.", "Snooze", "Stranger Things"): a guess shows the two or three behind it, a sealed call names them when
+  // it lands, and the readings and the reveal are built from them, so the game can be seen putting things together
+  // (Martin: "figuring this person out holistically"). It reads the log and the bank and changes nothing: a saved
+  // game replays exactly as before, on this engine and on older copies.
+  const RECEIPT = { 'tt:out-in': ['Friday night out', 'Friday night in'], 'tt:up-snooze': ['Up at the alarm', 'Snooze'], 'tt:socks-bed': ['Socks in bed', 'No socks in bed'],
+    'tt:pineapple-pizza': ['Pineapple on pizza', 'No pineapple on pizza'], 'tt:watch-play': ['Watching sports', 'Playing sports'], 'tt:online-store': ['Shopping online', 'Shopping in the store'],
+    'tt:text-call': ['Texting', 'Calling'] };
+  const clock = m => { const h = m.hour % 12 || 12; return `${h}${m.minute != null ? ':' + String(m.minute).padStart(2, '0') : ''} ${m.hour < 12 ? 'a.m.' : 'p.m.'}`; };
+  function receipts(S) {
+    if (S._rc && S._rc.n === S.log.length) return S._rc.v;
+    const t = {}, a = {};
+    const add = (m, k, label, w) => { if (w && label && label.length <= 28) (m[k] ||= []).push({ label, w }); };
+    const fxOf = (fx, label, m = 1) => { for (const [k, y] of Object.entries(fx?.t || {})) add(t, k, label, y * m); for (const [k, w] of Object.entries(fx?.a || {})) add(a, k, label, w * m); };
+    const app = (k, w) => { const ap = APP.get(k); if (ap) add(a, ap.area, ap.n, w); };
+    for (const e of S.log) {
+      const c = C.get(e.c);
+      if (!c) {   // an app they confirmed in a guess, or named as their go-to
+        const g = /^guess:app:(.+)$/.exec(e.c); if (g && e.v === 'yes') app(g[1], .45);
+        const tp = /^top:[a-z]+:(.+)$/.exec(e.c); if (tp && (e.v === 'yes' || e.v === 'have')) app(tp[1], e.v === 'yes' ? .6 : .45);
+        continue;
+      }
+      if (c.type === 'tt') { const i = e.v === 'l' ? 0 : e.v === 'r' ? 1 : -1; if (i >= 0) fxOf(c.opts[i].fx, RECEIPT[c.id]?.[i] || c.opts[i].label); }
+      else if (c.type === 'react') { const it = ITEM.get(c.item); if (it && (e.v === 'love' || e.v === 'like')) fxOf(it.fx, it.n, e.v === 'love' ? 1 : .55); }
+      else if (c.type === 'tiles') {
+        for (const raw of Array.isArray(e.v) ? e.v : []) {
+          const mm = /^(\+\+|\+)(.+)$/.exec(raw); if (!mm) continue;   // tapped once or twice: does it, likes it, loves it, uses it
+          const st = c.states[mm[1] === '+' ? 0 : 1]?.s, o = c.opts.find(o => o.value === mm[2]); if (!o || !['like', 'love', 'use', 'want'].includes(st)) continue;
+          if (c.mode === 'apps') app(o.value, st === 'love' ? .6 : .45); else fxOf(o.fx, o.label, st === 'love' ? 1 : st === 'want' ? .3 : .6);
+        }
+      }
+      else if (c.type === 'pick') { const o = c.opts.find(o => o.value === e.v); if (o) fxOf(o.fx, o.label); }
+      else if (c.type === 'multi' || c.type === 'rank') for (const v of Array.isArray(e.v) ? e.v : []) { const o = c.opts.find(o => o.value === v); if (o) fxOf(o.fx, o.label); }
+    }
+    // the clock on their device (weak evidence, and it says what it is)
+    const m = S.meta || {};
+    if (Number.isInteger(m.hour) && (m.hour >= 23 || m.hour < 4)) add(t, 'night', `Up at ${clock(m)}`, .6);
+    else if (Number.isInteger(m.hour) && m.hour >= 5 && m.hour < 8) add(t, 'night', `Up at ${clock(m)}`, -.5);
+    S._rc = { n: S.log.length, v: { t, a } };
+    return S._rc.v;
+  }
+  // the answers behind a belief, strongest first: { t: trait, sign } or { a: area }
+  function because(S, spec, n = 3) {
+    const R = receipts(S), all = spec.t ? (R.t[spec.t] || []).filter(x => x.w * spec.sign >= .2) : (R.a[spec.a] || []).filter(x => x.w >= .2);
+    const out = [];
+    for (const x of [...all].sort((p, q) => Math.abs(q.w) - Math.abs(p.w))) { if (!out.includes(x.label)) out.push(x.label); if (out.length >= n) break; }
+    return out;
+  }
+  // a thing they already named in a tap ("Drawing and painting" on the hobbies grid, then "Bet you're into Painting or
+  // drawing"): the same words in another order. Guessing it would only repeat them.
+  const wordsOf = s => new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !['with', 'your', 'that', 'this', 'from'].includes(w)).map(w => w.replace(/(ing|s)$/, '')));
+  function saidAlready(S, it) {
+    const mine = wordsOf(it.n); if (!mine.size) return false;
+    return (receipts(S).a[it.area] || []).some(r => { const w = wordsOf(r.label); return w.size && ([...mine].every(x => w.has(x)) || [...w].every(x => mine.has(x))); });
+  }
+  // …and behind a guess
+  function guessBecause(S, kind, subj) {
+    const uniq = xs => [...new Set(xs)].slice(0, 3);
+    if (kind === 'trait') return S.T[subj.slice(0, -1)] ? because(S, { t: subj.slice(0, -1), sign: subj.endsWith('+') ? 1 : -1 }) : [];
+    if (kind === 'area') return because(S, { a: subj });
+    if (kind === 'app') { const ap = APP.get(subj); return ap ? because(S, { a: ap.area }, 2) : []; }
+    if (kind === 'item' || kind === 'not') {
+      const it = ITEM.get(subj); if (!it) return [];
+      // the trait it speaks to most, where they sit the way the guess says (for "not your thing": the other way)
+      const want = kind === 'item' ? 1 : -1;
+      const tr = Object.entries(it.fx.t || {}).map(([k, w]) => ({ k, x: w * S.T[k][0] * want, sign: Math.sign(S.T[k][0]) })).filter(x => x.x >= .1).sort((p, q) => q.x - p.x)[0];
+      const fromT = tr ? because(S, { t: tr.k, sign: tr.sign }, 2) : [], fromA = kind === 'item' ? because(S, { a: it.area }, 2) : [];
+      return uniq([...fromT.slice(0, kind === 'item' ? 1 : 2), ...fromA, ...fromT.slice(1)]);
+    }
+    if (kind === 'budget') { const b = budgetBand(S), sign = b.k === 'upper' || b.k === 'high' ? 1 : b.k === 'tight' || b.k === 'careful' ? -1 : 0; return sign ? uniq([...because(S, { t: 'luxe', sign }, 2), ...because(S, { t: 'spend', sign }, 2)]) : []; }
+    if (kind === 'arch') {
+      const a = bank.archetypes.find(x => x.k === subj); if (!a) return [];
+      const parts = [...Object.entries(a.t).map(([k, w]) => ({ t: k, sign: Math.sign(w), x: w * S.T[k][0] })),
+        ...Object.entries(a.a).map(([k, w]) => ({ a: k, x: w > 0 ? 2.2 * w * (mean(S, k) - AREA.get(k).prior) : 0 }))].filter(q => q.x > .05).sort((p, q) => q.x - p.x);
+      const out = []; for (const q of parts) { const b = because(S, q, 1)[0]; if (b && !out.includes(b)) out.push(b); if (out.length >= 3) break; }
+      return out;
+    }
+    return [];
+  }
+
   // ------------------------------------------------------------------ choosing the next card
   const CHAPTERS = [
     { n: 1, size: 8 }, { n: 2, size: 12 }, { n: 3, size: 0 }, { n: 4, size: 9 }, { n: 5, size: 4 }, { n: 6, size: 0 },
@@ -575,20 +661,22 @@ export function createEngine(bank) {
   function endDue(S) {
     const ch = S.chapter;
     const q = S.inCh - S.gInCh;   // questions, not guesses: guesses now come any time
-    return ch === 1 ? q >= 10 : ch === 2 ? q >= 12 : ch === 3 ? (S.answers >= CORE - 13 || !laneLeft(S)) : ch === 4 ? q >= 8 : false;
+    return ch >= 1 && ch <= 4 ? q >= QUOTA[ch] || (ch === 3 && !laneLeft(S)) : false;
   }
-  // a fresh read every 12 answers in the long middle chapter and every 15 in infinite mode (never mid-streak),
-  // so the "seen" moments keep coming (Martin: after every 5, 10, 15 questions)
+  // a fresh read every 15 answers in infinite mode (never mid-streak), so the "seen" moments keep coming (Martin:
+  // after every 5, 10, 15 questions). The chapters before it are short enough now that each one ends on its reading.
   function readDue(S) {
-    const ch = S.chapter;
-    return ((ch === 3 && S.inCh >= 12 && S.answers - S.readAt >= 12 && S.answers < CORE - 19) || (ch === 6 && S.inCh >= 15 && S.answers - S.readAt >= 15)) && !guessRuns(S).trail && !midSeg(S);
+    return S.chapter === 6 && S.inCh >= 15 && S.answers - S.readAt >= 15 && !guessRuns(S).trail && !midSeg(S);
   }
   function next(S) {
     if (S.ended) return { kind: 'end' };
     if (S.chapter === 0) return startChapter(S, 1);
     const ch = S.chapter;
     // chapter ends
-    if (ch >= 1 && ch <= 4 && endDue(S) && !midSeg(S)) return reading(S, ch, ch + 1);
+    // chapters 1 to 3 end on a reading; the edges are short and run straight into the last guesses (a reading
+    // three answers after the one before it was one too many)
+    if (ch >= 1 && ch <= 3 && endDue(S) && !midSeg(S)) return reading(S, ch, ch + 1);
+    if (ch === 4 && endDue(S) && !midSeg(S)) return startChapter(S, 5);
     if (ch === 5 && (S.inCh >= 4 || !finalGuess(S))) { if (!S.coreDone) { S.coreDone = true; S.log.push({ c: 'core', v: null, ms: 0, at: 0 }); return { kind: 'reveal' }; } return startChapter(S, 6); }
     if (readDue(S)) { S.readAt = S.answers; return { kind: 'reading', n: 6, ...readingFor(S, 6), after: ch }; }
     const card = pick(S);
@@ -622,10 +710,45 @@ export function createEngine(bank) {
     if (ch >= 1) { const x = specialTurn(S); if (x) return x; }
     if (ch !== 3 && ch !== 6) { const g = guessTurn(S); if (g) return g; }
     if (ch === 1) return pickTT(S, 1);
-    if (ch === 2) return pickWorld(S);
+    if (ch === 2) return quickCall(S) || pickWorld(S);
     if (ch === 3 || ch === 6) return pickLane(S);
-    if (ch === 4) return pickEdge(S);
+    if (ch === 4) return quickCall(S) || pickEdge(S);
     return null;
+  }
+  // Dec 9 2026: sealed calls all the way through. They were the best trick in the game and they stopped after the
+  // first chapter: 25 of the 31 this-or-thats could only come up there, so a game saw seven and never met the rest,
+  // and the long middle was grids and lists. From the second chapter on every third question is a this-or-that:
+  // the one I can call (surest first, now that there's something to call it from) and would learn the most from.
+  // Only cards already in the bank, so a saved game replays on any copy of the engine.
+  function sinceTT(S) {
+    let n = 0;
+    for (let i = S.log.length - 1; i >= 0; i--) {
+      const c = S.log[i].c; if (SEG_MARK.test(c) || /^(guess|top|trio|clar):/.test(c)) continue;
+      if (c.startsWith('tt:') || c.startsWith('vs:')) return n;
+      n++;
+    }
+    return 99;
+  }
+  function quickCall(S) {
+    if (S.chapter < 2 || S.chapter === 5 || sinceTT(S) < 2) return null;
+    const lastApp = (S.log.at(-1)?.c || '').startsWith('apps:');
+    let best = null, bs = -1;
+    for (const c of bank.cards) {
+      if (c.type !== 'tt' || !c.ch.length || c.opts.length !== 2 || S.asked.has(c.id) || !gateOk(S, c)) continue;
+      const brand = c.opts[0].img?.startsWith?.('app/');
+      if (c.id === 'tt:iphone-android' && (S.est.phone || S.facts.phone)) continue;   // already known: nothing to call, nothing to learn
+      // a brand duel only once both apps are still open (the home screen grid may have answered it)
+      if (brand && [c.opts[0], c.opts[1]].some(o => (o.fx?.apps?.use || []).some(k => S.apps[k]))) continue;
+      // one I can call from what they've shown me comes first (the call is the show, and "you're a planner" beats
+      // "I played the odds"); then the one that would teach the most, called on the odds or not at all
+      const call = callOf(S, c), L = call ? sideLean(S, c) : null;
+      const personal = L ? (L.x - L.parts.base) * Math.sign(L.x) : 0;   // how much of the call is about them
+      let s = (.3 + infoOfFx(S, c.opts[0].fx) + infoOfFx(S, c.opts[1].fx)) * ttFit(S, c) * (c.prio || 1);
+      if (brand && lastApp) s *= .4;
+      s = (s * (.85 + .3 * S.r())) / (1 + s) + (call ? (personal >= .3 ? 2 + (call.p - .62) : .35) : 0);
+      if (s > bs) { bs = s; best = c; }
+    }
+    return best ? asView(S, best) : null;
   }
   // what an option's decades would teach: nothing once the decade is clear, most when it's open and the option splits it
   function ageInfoG(S, g) {
@@ -732,7 +855,7 @@ export function createEngine(bank) {
   function homeCountry(S) { if (S.est.home?.code) return HOME[S.est.home.code][0]; if (S.est.homeElse || S.est.homeSkip) return null; return HOME[homeCode(S)]?.[0] || null; }
   function pickWorld(S) {
     const q = S.inCh - S.gInCh;
-    if ((q === 4 || q === 9) && S.since.duel > 3) { const d = pickDuel(S); if (d) return d; }
+    if (q === 9 && S.since.duel > 3) { const d = pickDuel(S); if (d) return d; }   // (a chapter this long is a resumed older game)
     return pickBest(S, pool(S, WORLD, 2)) || pickTT(S, 2);
   }
   // only trade-offs people feel (no utilities: Martin took 46 s on family vs tools), and none that hurt to answer
@@ -819,6 +942,18 @@ export function createEngine(bank) {
     // past the first third the picture is personal, so a confident call on something fairly common still lands
     const late = S.answers >= 30;
     const lastKinds = []; for (let i = S.log.length - 1; i >= 0 && lastKinds.length < 2; i--) if (S.log[i].c.startsWith('guess:')) lastKinds.push(S.log[i].c.split(':')[1]);
+    // Dec 9 (the game dragged where one kind of guess came nine times in thirty, or seven "Bet you're into" a game in a row): a kind
+    // of guess, or a part of life, that just had its turn is worth less for the next few, so the guesses rotate:
+    // an app, a thing, who you are, what you'd skip. And before the reveal "isn't yours" guesses are a spice: the
+    // cheap ones (an app most phones have that yours doesn't) once, "not your thing" twice.
+    const recentG = []; for (let i = S.log.length - 1; i >= 0 && recentG.length < 5; i--) if (S.log[i].c.startsWith('guess:')) recentG.push(S.log[i].c);
+    const guessArea = c => { const [, kind, ...rest] = c.split(':'), subj = rest.join(':'); return kind === 'app' || kind === 'noapp' ? APP.get(subj)?.area : kind === 'item' || kind === 'not' ? ITEM.get(subj)?.area : kind === 'area' ? subj : null; };
+    const kindN = k => recentG.slice(0, 4).filter(c => c.split(':')[1] === k).length, areaN = a => (a ? recentG.filter(c => guessArea(c) === a).length : 0);
+    const negSoFar = k => S.guesses.log.filter(g => g.s.startsWith(`guess:${k}:`)).length;
+    const negCap = S.coreDone ? { not: 99, noapp: 99 } : { not: 2, noapp: 1 };
+    // and never more than two of a kind in eight answers, however many are waiting: when only one kind is left to
+    // guess, the next card is a question
+    const win = {}; { let seen = 0; for (let i = S.log.length - 1; i >= 0 && seen < 8; i--) { const c = S.log[i].c; if (!isAns(S.log[i])) continue; seen++; if (c.startsWith('guess:')) { const k = c.split(':')[1]; win[k] = (win[k] || 0) + 1; } } }
     // a "you're into it" call on a thing or an app needs real confidence once the game is under way: those were
     // the guesses that missed most (Nov 5 simulations: right about half the time at 60%)
     const firm = (kind, g) => !late || (kind !== 'item' && kind !== 'app') || g.p >= .61;
@@ -834,8 +969,11 @@ export function createEngine(bank) {
       // confidence first (a cubed odds), then how bold it is; "not your thing" never twice running
       // "not your thing" at most twice running (worded differently each time), so the yeses keep coming too
       if (NEG.has(kind) && NEG.has(lastKinds[0]) && NEG.has(lastKinds[1]) && S.since.guess < 7) return;
+      if (NEG.has(kind) && negSoFar(kind) >= negCap[kind]) return;
+      if ((win[kind] || 0) >= 2 && !o.near) return;
       const again = NEG.has(kind) && NEG.has(lastKinds[0]) ? .6 : 1;
-      cands.push({ kind, subj, p: g.p, tier: g.tier || null, area: extra.area || null, s: g.p ** 3 * Math.log2(Math.max(1.05, g.lift)) * base * near * again * (inLane ? 1.5 : 1) * (extra.imp ?? 1) });
+      const turn = .55 ** kindN(kind) * .6 ** areaN(extra.area);
+      cands.push({ kind, subj, p: g.p, tier: g.tier || null, area: extra.area || null, s: g.p ** 3 * Math.log2(Math.max(1.05, g.lift)) * base * near * again * turn * (inLane ? 1.5 : 1) * (extra.imp ?? 1) });
     };
     for (const a of bank.apps) {
       if (S.apps[a.k] || S.shown.has(a.k) || S.asked.has(`guess:app:${a.k}`) || FIRST_PARTY(a) || NO_GUESS.has(a.area)) continue;
@@ -846,26 +984,27 @@ export function createEngine(bank) {
       if (S.items[it.id] || covered(S, it.id) || S.asked.has(`guess:item:${it.id}`) || S.asked.has('react:' + it.id) || it.pop < .3 || NO_GUESS.has(it.area)) continue;
       if (ageFit(S, it.fx.g) < .5) continue;
       const g = guessScore(S, 'item', it.id); if (g.lift < (g.p >= .7 ? (late ? 1.2 : 1.35) : (late ? 1.4 : 1.5))) continue;
-      push('item', it.id, g, 1.2, { area: it.area, imp: .5 + .5 * implicitOf(S, it.area, g.p, baseItem(it.id)) });
+      if (g.p >= guessBar(S, 'item') && saidAlready(S, it)) continue;
+      push('item', it.id, g, 1.1, { area: it.area, imp: .5 + .5 * implicitOf(S, it.area, g.p, baseItem(it.id)) });
     }
     // what they're NOT into: something well known that most people like, that this person almost surely doesn't
     if (S.answers >= 18) for (const it of bank.items) {
       if (it.pop < (late ? .3 : .4) || S.items[it.id] || covered(S, it.id) || S.asked.has(`guess:not:${it.id}`) || S.asked.has(`guess:item:${it.id}`) || S.asked.has('react:' + it.id) || NO_GUESS.has(it.area)) continue;
       if (baseItem(it.id) < (late ? .2 : .25)) continue;
       const g = guessScore(S, 'not', it.id); if (g.lift < (late ? 1.1 : 1.15)) continue;
-      push('not', it.id, g, .8, { area: it.area });
+      push('not', it.id, g, .7, { area: it.area });
     }
     // an app that isn't on their phone: one most phones have
     if (S.answers >= 18) for (const a of bank.apps) {
       if (a.pop < .35 || S.apps[a.k] || S.shown.has(a.k) || S.asked.has(`guess:noapp:${a.k}`) || S.asked.has(`guess:app:${a.k}`) || FIRST_PARTY(a) || NO_GUESS.has(a.area)) continue;
       const g = guessScore(S, 'noapp', a.k); if (g.lift < 1.2) continue;
-      push('noapp', a.k, g, .78, { area: a.area });
+      push('noapp', a.k, g, .55, { area: a.area });
     }
     // a trait they never stated, read from everything else
     for (const t of bank.traits) {
       if (S.ex.t[t.k] || S.asked.has(`guess:trait:${t.k}+`) || S.asked.has(`guess:trait:${t.k}-`)) continue;
-      const e = traitEff(S, t.k); if (Math.abs(e) < (late ? .32 : .45)) continue;
-      push('trait', t.k + (e >= 0 ? '+' : '-'), guessScore(S, 'trait', t.k + (e >= 0 ? '+' : '-')), .85);
+      const e = traitEff(S, t.k); if (Math.abs(e) < (late ? .32 : .42)) continue;
+      push('trait', t.k + (e >= 0 ? '+' : '-'), guessScore(S, 'trait', t.k + (e >= 0 ? '+' : '-')), 1.3);   // who you are beats what's on your phone
     }
     // a part of life they never picked: clearly above where most people are, not just its usual level
     for (const a of AREAS) {
@@ -886,6 +1025,7 @@ export function createEngine(bank) {
       const consider = (kind, subj, g, area, minLift) => { if (!g || g.p < .42 || g.p >= .66 || g.lift < minLift) return; const v = g.p * Math.log2(g.lift); if (!best || v > best.v) best = { kind, subj, g, area, v }; };
       for (const it of bank.items) {
         if (S.items[it.id] || covered(S, it.id) || S.asked.has(`guess:item:${it.id}`) || S.asked.has(`guess:not:${it.id}`) || S.asked.has('react:' + it.id) || it.pop < .3 || NO_GUESS.has(it.area) || ageFit(S, it.fx.g) < .5) continue;
+        if (saidAlready(S, it)) continue;
         consider('item', it.id, guessScore(S, 'item', it.id), it.area, 2.2);
       }
       // (things only: a niche app is where the odds run hottest, Yousician for anyone into music)
@@ -943,7 +1083,7 @@ export function createEngine(bank) {
     // every other answer from the second chapter (Nov 19: "more guesses"), every third before; in the lanes, right after
     // an answer when four or more good ones are waiting
     const gap = S.guesses.made === 0 ? 0 : S.chapter >= 2 ? 2 : 3;
-    if (S.since.guess < gap && !(S.chapter >= 3 && S.since.guess >= 1 && guessCands(S).length >= 4)) return null;
+    if (S.since.guess < gap && !(S.chapter === 6 && S.since.guess >= 1 && guessCands(S).length >= 4)) return null;
     const n = runLen(S, r.runs), g = pickGuess(S, { streak: null });
     if (g && n > 1 && guessCands(S).length >= n) g.streak = { i: 1, n };
     return g;
@@ -961,17 +1101,20 @@ export function createEngine(bank) {
   function pickLane(S) {
     const bonus = S.chapter === 6;
     { const g = guessTurn(S); if (g) return g; }
-    if (S.since.duel >= (bonus ? 10 : 15)) { const d = pickDuel(S); if (d) return d; }
+    { const t = quickCall(S); if (t) return t; }
+    if (S.since.duel >= (bonus ? 10 : 15) && (bonus || (!S.dive && S.dived.length))) { const d = pickDuel(S); if (d) return d; }
     // between visits: if the decade is still open, a probe that splits it (it shapes every guess after)
     if (!S.dive && S.answers >= 10) { const pr = ageProbe(S); if (pr && H4(agePost(S)) > 1.2) return asView(S, pr); }
     // between visits: anything left from "Your world" that would now teach more than a new lane
-    if (!S.dive && !bonus) { const left = WORLD.map(id => C.get(id)).filter(c => c && !S.asked.has(c.id) && gateOk(S, c)); const w = left.length ? pickBest(S, left) : null; if (w && cardValue(S, C.get(w.id)) > 2.2) return w; }
+    if (!S.dive && !bonus) { const left = WORLD.map(id => C.get(id)).filter(c => c && !S.asked.has(c.id) && gateOk(S, c)); const w = left.length ? pickBest(S, left) : null; if (w && cardValue(S, C.get(w.id)) > 4.6) return w; }
     // continue the current visit
     if (S.dive) {
       const k = S.dive.area, probeNo = S.dive.done >= 1 && mean(S, k) < .22;
-      const cap = S.chapter === 6 ? 14 : S.dive.full ? 4 : 2;
+      const cap = S.chapter === 6 ? 14 : S.dive.full ? 3 : 2;
       if (!probeNo && S.dive.done < cap) { const c = laneCard(S, k); if (c) return c; }
       S.dive = null;
+      // between two visits, once on the way to the reveal: one has to go
+      if (!bonus && S.since.duel >= 15) { const d = pickDuel(S); if (d) return d; }
     }
     // choose the next area: a draw from each belief, times what's left to learn there
     let best = null, bs = -1;
@@ -1008,6 +1151,9 @@ export function createEngine(bank) {
   }
   function laneCall(S, k) {
     if (S.since.guess < 2 || S.answers < 12 || !S.dive || S.dive.done < 1) return null;
+    // one call a visit before the reveal, two after it (Dec 9: a lane was turning into "Bet you're into…" seven times
+    // running; the cards themselves, with their art, are the better part of a visit)
+    { let n = 0; for (let i = S.log.length - 1; i >= 0 && !S.log[i].c.startsWith('lane:'); i--) { const m = /^guess:(item|not):(.+)$/.exec(S.log[i].c); if (m && ITEM.get(m[2])?.area === k) n++; } if (n >= (S.coreDone ? 2 : 1)) return null; }
     const lk = []; for (let i = S.log.length - 1; i >= 0 && lk.length < 2; i--) if (S.log[i].c.startsWith('guess:')) lk.push(S.log[i].c.split(':')[1]);
     let best = null;
     for (const it of itemsOf.get(k) || []) {
@@ -1015,7 +1161,7 @@ export function createEngine(bank) {
       const b0 = baseItem(it.id);
       const yes = guessScore(S, 'item', it.id), no = guessScore(S, 'not', it.id);
       // a yes on something most people love, or a no on something nobody's into, says nothing
-      if (yes.p >= .74 && b0 <= .6 && ageFit(S, it.fx.g) >= .5 && (!best || yes.p > best.p)) best = { kind: 'item', subj: it.id, p: yes.p, tier: yes.tier };
+      if (yes.p >= .74 && b0 <= .6 && ageFit(S, it.fx.g) >= .5 && (!best || yes.p > best.p) && !saidAlready(S, it)) best = { kind: 'item', subj: it.id, p: yes.p, tier: yes.tier };
       if (no.p >= .78 && b0 >= .2 && !(NEG.has(lk[0]) && NEG.has(lk[1])) && (!best || no.p > best.p)) best = { kind: 'not', subj: it.id, p: no.p, tier: null };
     }
     return best ? guessView(S, best.kind, best.subj, best.p, { tier: best.tier }) : null;
@@ -1067,7 +1213,10 @@ export function createEngine(bank) {
   }
   function finalGuess(S) {
     const ag = agePost(S), [bAge, pAge] = Object.entries(ag).sort((a, b) => b[1] - a[1])[0];
-    const st = { streak: { i: S.inCh + 1, n: 4 } };
+    // how many are left, so the count on the card is the real one ("2 of 3", not "2 of 4" when the decade is known)
+    const left = [!AGE.some(b => S.asked.has('guess:age:' + b)) && !S.est.age, !S.asked.has('guess:edu:college') && !S.est.education, !S.asked.has('guess:budget:band') && !S.est.budget,
+      !bank.archetypes.some(x => S.asked.has('guess:arch:' + x.k))].filter(Boolean).length;
+    const st = { streak: { i: S.inCh + 1, n: Math.min(4, S.inCh + Math.max(1, left)) } };
     if (!S.asked.has(`guess:age:${bAge}`) && !S.est.age && pAge > .34) return guessView(S, 'age', bAge, pAge, st);
     if (!AGE.some(b => S.asked.has('guess:age:' + b)) && !S.est.age) return guessView(S, 'age', bAge, pAge, st);
     if (!S.asked.has('guess:edu:college') && !S.est.education) { const p = educationGuess(S); return guessView(S, 'edu', 'college', p, st); }
@@ -1097,11 +1246,12 @@ export function createEngine(bank) {
   // every answer that opens follow-ups, with what was picked
   function followTriggers(S) {
     if (S._fl && S._fl.n === S.log.length) return S._fl.v;
-    const v = [];
+    const v = []; let chNow = 0;
     S.log.forEach((e, li) => {
+      if (/^ch:\d$/.test(e.c)) { chNow = +e.c.slice(3); return; }
       const c = C.get(e.c); if (!c?.follow) return;
-      let n = 0;
-      for (const [val, label] of pickedOf(c, e.v)) { const ids = c.follow[val]; if (!ids) continue; if (++n > 2) break; v.push({ li, ids, label }); }
+      let n = 0;   // one per answer on the way to the reveal (Dec 9: the short game), two from a long multi-pick after it
+      for (const [val, label] of pickedOf(c, e.v)) { const ids = c.follow[val]; if (!ids) continue; if (++n > (chNow >= 6 ? 2 : 1)) break; v.push({ li, ids, label }); }
     });
     S._fl = { n: S.log.length, v };
     return v;
@@ -1117,6 +1267,8 @@ export function createEngine(bank) {
     return out;
   }
   const answersSince = (S, li) => S.log.slice(li + 1).filter(isAns).length;
+  // was the answer at log index i a follow-up asked right after the answer that opened it?
+  const followAt = (S, i) => { const c = S.log[i].c; return followTriggers(S).some(t => t.li < i && t.ids.includes(c) && S.log.slice(t.li + 1, i).filter(isAns).length <= 1); };
   const why = label => `Because you picked “${label}”.`;
   function followView(S, f, earlier) { const v = asView(S, C.get(f.id)); v.why = earlier ? `Earlier you picked “${f.label}”.` : why(f.label); v.follow = true; return v; }
   // right after the answer that opened it (a guess may come between); never three follow-ups running
@@ -1133,6 +1285,12 @@ export function createEngine(bank) {
       p = p.filter(x => QUICK.has(C.get(x.id)?.type));
     }
     if (!p.length) return null;
+    // on the way to the reveal (Dec 9: the short game) a chapter takes one follow-up, to a scene or a grid; what a
+    // this-or-that opens waits its turn with the other questions ("Earlier you picked…")
+    if (S.chapter >= 2 && S.chapter <= 4) {
+      p = p.filter(x => !S.log[x.li].c.startsWith('tt:')); if (!p.length) return null;
+      for (let i = S.log.length - 1; i >= 0 && !/^ch:\d$/.test(S.log[i].c); i--) if (isAns(S.log[i]) && followAt(S, i)) return null;
+    }
     const last = S.log.filter(isAns).slice(-2).map(e => e.c), pend = new Set(followTriggers(S).flatMap(t => t.ids));
     if (last.length === 2 && last.every(id => pend.has(id) && !C.get(id)?.follow)) return null;
     return followView(S, p[0]);
@@ -1204,7 +1362,7 @@ export function createEngine(bank) {
     }
     for (const it of bank.items) {
       if (S.items[it.id] || covered(S, it.id) || S.asked.has('react:' + it.id) || it.pop < .3 || NO_GUESS.has(it.area) || ageFit(S, it.fx.g) < .5 || !ok('item', it.id) || !ok('not', it.id)) continue;
-      const g = guessScore(S, 'item', it.id); if (g.p >= .55 && g.lift >= 1.15) out.push({ kind: 'item', subj: it.id, area: it.area, p: g.p, s: g.p * Math.log2(1 + g.lift) });
+      const g = guessScore(S, 'item', it.id); if (g.p >= .55 && g.lift >= 1.15 && !saidAlready(S, it)) out.push({ kind: 'item', subj: it.id, area: it.area, p: g.p, s: g.p * Math.log2(1 + g.lift) });
     }
     for (const t of bank.traits) {
       if (S.ex.t[t.k]) continue; const e = traitEff(S, t.k), subj = t.k + (e >= 0 ? '+' : '-'); if (Math.abs(e) < .4 || !ok('trait', subj) || !ok('trait', t.k + (e >= 0 ? '-' : '+'))) continue;
@@ -1348,23 +1506,24 @@ export function createEngine(bank) {
 
   // a round every dozen answers or so, taking turns, from the second chapter on
   function segInfo(S) {
-    let n = 0, last = -99, segs = 0, prevTop = null;
+    let n = 0, last = -99, segs = 0, prevTop = null, kind = null;
     for (const e of S.log) {
-      if (e.c.startsWith('bolt:')) { segs++; last = n; continue; }
+      if (e.c.startsWith('bolt:')) { segs++; last = n; kind = 'bolt'; continue; }
       if (!isAns(e)) continue;
       const top = e.c.startsWith('top:') ? e.c.split(':')[1] : null;
-      if (e.c.startsWith('trio:') || (top && top !== prevTop)) { segs++; last = n; }
+      if (e.c.startsWith('trio:') || (top && top !== prevTop)) { segs++; last = n; kind = top ? 'top' : 'trio'; }
       prevTop = top; n++;
     }
-    return { segs, last };
+    return { segs, last, kind };
   }
   function segmentTurn(S) {
     // the first round comes in the first minute (Nov 26), a lightning round: it needs nothing known yet
-    if (S.answers < 6 || !S.guesses.made || S.chapter === 5 || guessRuns(S).trail) return null;   // the first guess comes first
+    if (S.answers < 6 || !S.guesses.made || S.chapter === 5 || S.chapter === 4 || guessRuns(S).trail) return null;   // the first guess comes first; the last stretch is short
     if (S.dive && S.dive.done < 1) return null;
-    const si = segInfo(S); if (S.answers - si.last < (S.chapter === 6 ? 8 : 10)) return null;
+    const si = segInfo(S); if (S.answers - si.last < (S.chapter === 6 ? 8 : 12)) return null;
     const order = ['bolt', 'trio', 'top'];
-    for (let k = 0; k < 3; k++) { const kind = order[(si.segs + k) % 3]; const c = kind === 'trio' ? trioCard(S) : kind === 'top' ? topStart(S) : boltStart(S); if (c) return c; }
+    // in turn, and never the same round twice running (Dec 9: two "Three tries" a dozen answers apart)
+    for (let k = 0; k < 3; k++) { const kind = order[(si.segs + k) % 3]; if (kind === si.kind) continue; const c = kind === 'trio' ? trioCard(S) : kind === 'top' ? topStart(S) : boltStart(S); if (c) return c; }
     return null;
   }
   // what comes before the chapter's own choice: a streak in progress, a round in progress, a surprise to ask about,
@@ -1372,7 +1531,14 @@ export function createEngine(bank) {
   function specialTurn(S) {
     const r = guessRuns(S);
     if (r.trail > 0) { const n = runLen(S, r.runs - 1); if (r.trail < n) { const g = pickGuess(S, { avoid: r.last, streak: { i: r.trail + 1, n } }); if (g) return g; } }
-    return topNext(S) || boltNext(S) || clarTurn(S) || followTurn(S) || segmentTurn(S);
+    return topNext(S) || boltNext(S) || opener(S) || clarTurn(S) || followTurn(S) || segmentTurn(S);
+  }
+  // A chapter opens on its best question, not on a grid or a guess: "Your phone dies for a week…" for the big picture,
+  // "Instant no." for the edges
+  const OPENER = { 2: 'multi:phone-dies', 4: 'multi:instant-no' };
+  function opener(S) {
+    const id = OPENER[S.chapter];
+    return id && S.inCh === 0 && C.has(id) && !S.asked.has(id) && gateOk(S, C.get(id)) ? asView(S, C.get(id)) : null;
   }
 
   // ------------------------------------------------------------------ Nov 26: sealed calls, the opening trick, the envelope
@@ -1387,7 +1553,7 @@ export function createEngine(bank) {
   const ODDS = ['The odds were with me.', 'I played the odds.', 'A safe bet.'];   // Dec 9: no claims about most people, and it reads right after any answer
   const CALL_MISS = ['You got me.', 'Didn’t see that coming.', 'Plot twist.', 'One for you.'];
   function sideLean(S, c) {
-    const [l, r] = c.opts, parts = { base: 0, age: 0, trait: 0, area: 0, app: 0, phone: 0 }; let tk = null, tv = 0;
+    const [l, r] = c.opts, parts = { base: 0, age: 0, trait: 0, area: 0, app: 0, phone: 0 }; let tk = null, tv = 0, ak = null, av = 0;
     const la = l.fx?.apps?.use?.[0], ra = r.fx?.apps?.use?.[0];
     if (la && ra) parts.app = .45 * Math.log(clamp(predictApp(S, la), .01, .99) / clamp(predictApp(S, ra), .01, .99));
     else parts.base = logit(clamp(c.base ?? .5, .05, .95));
@@ -1405,9 +1571,10 @@ export function createEngine(bank) {
     }
     for (const a of AREAS) {
       const d = (l.fx?.a?.[a.k] || 0) - (r.fx?.a?.[a.k] || 0); if (!d) continue;
-      parts.area += 2 * d * (mean(S, a.k) - a.prior) * clamp(1 - varA(S, a.k) / var0(a.k));
+      const x = 2 * d * (mean(S, a.k) - a.prior) * clamp(1 - varA(S, a.k) / var0(a.k));
+      parts.area += x; if (Math.abs(x) > Math.abs(av)) { av = x; ak = a.k; }
     }
-    return { x: parts.base + parts.age + parts.trait + parts.area + parts.app + parts.phone, parts, tk, tv };
+    return { x: parts.base + parts.age + parts.trait + parts.area + parts.app + parts.phone, parts, tk, tv, ak, av };
   }
   // the call, or null when it isn't sure enough
   function callOf(S, c, floor) {
@@ -1425,7 +1592,14 @@ export function createEngine(bank) {
       else if (L.parts.age * sgn >= .3 && S.est.age?.confirmed) why = `Born in ${AGE_LABEL[S.est.age.value]}.`;
       else if (top && L.tv * sgn >= .4) why = `You’re ${S.T[L.tk][0] >= 0 ? top.yhi : top.ylo}.`;
       else if (L.parts.base * sgn >= .6 && Math.abs(L.x - L.parts.base) < .25) why = ODDS[(S.calls.n) % ODDS.length];   // just the odds, and it says so
-      return { v, p: conf, label: c.opts[v === 'l' ? 0 : 1].label, why };
+      // Dec 9: when a call comes from what they showed me, the answers that gave it away (one or two, in their words)
+      let from = [];
+      if (!S._re && (L.x - L.parts.base) * sgn >= .3) {
+        if (L.tk && L.tv * sgn >= .2) from = because(S, { t: L.tk, sign: Math.sign(S.T[L.tk][0]) || 1 }, 2);
+        if (!from.length && L.ak && L.av * sgn >= .2 && mean(S, L.ak) > AREA.get(L.ak).prior) from = because(S, { a: L.ak }, 2);
+        if (!why && from.length) why = `${from.join(' and ')} gave it away.`;
+      }
+      return { v, p: conf, label: c.opts[v === 'l' ? 0 : 1].label, why, from };
     }
     return null;
   }
@@ -1433,13 +1607,13 @@ export function createEngine(bank) {
     const call = callOf(S, c); if (!call) return null;
     const hit = value === 'l' || value === 'r' ? value === call.v : null;   // "both" and "neither": no call either way
     S.calls.at = S.answers;
-    const said = `I called ${call.label}.`;
+    const said = `I called ${call.label}${call.label.endsWith('.') ? '' : '.'}`;
     if (hit === null) return { hit: null, said, line: 'No call on that one.' };
     S.calls.n++; if (hit) S.calls.h++;
     const run = hit ? ++S.calls.run : (S.calls.run = 0);
     let line = (hit ? CALL_HIT : CALL_MISS)[(S.calls.n - 1) % (hit ? CALL_HIT : CALL_MISS).length];
     if (hit && run >= 3) line = `${line} ${run} in a row.`;
-    return { hit, v: call.v, said, why: hit ? call.why : null, line, p: call.p };
+    return { hit, v: call.v, said, why: hit ? call.why : null, from: hit ? call.from : [], line, p: call.p };
   }
   // the opening trick's payoff: right after "tap what you grew up with", the decade, whatever the odds say (a promise
   // made is kept; the card shows how sure it is). Not when they tapped nothing that tells.
@@ -1494,10 +1668,16 @@ export function createEngine(bank) {
   function impression(S) {
     const i = S.log.findIndex(e => e.c === 'ch:2'); if (i < 0) return null;
     if (S._imp && S._imp.i === i) return S._imp.v;
-    const a = archetype(session({ seed: S.seed, meta: S.meta, log: S.log.slice(0, i) }));
+    const S1 = session({ seed: S.seed, meta: S.meta, log: S.log.slice(0, i) }), a = archetype(S1);
     const v = { k: a.k, name: a.name, line: a.line, answers: S.log.slice(0, i).filter(e => !/^(ch:\d|lane:|core$|bolt:)/.test(e.c)).length };
-    S._imp = { i, v };
+    S._imp = { i, v, told: firstTraits(S1).map(t => t.k) };   // and what the first reading said, so a later one says something new
     return v;
+  }
+  // the first reading's traits: the two that show most, or the one that shows at all and has an answer behind it
+  function firstTraits(S) {
+    const all = bank.traits.map(t => traitView(S, t.k)).sort((a, b) => Math.abs(b.m) - Math.abs(a.m)), clear = all.filter(t => Math.abs(t.m) > .25).slice(0, 2);
+    if (clear.length) return clear;
+    return all.filter(t => Math.abs(t.m) >= .12 && because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 }, 1).length).slice(0, 1);
   }
 
   // ------------------------------------------------------------------ readings: the "seen" moments
@@ -1552,7 +1732,70 @@ export function createEngine(bank) {
     const fast = S.tells.filter(t => t.kind === 'fast').sort((a, b) => a.ms - b.ms)[0], slow = S.tells.filter(t => t.kind === 'slow').sort((a, b) => b.ms - a.ms)[0];
     if (fast && !S._told?.includes(fast.id)) { tells.push(`${fast.what} in ${fmtS(fast.ms)}. ${COPY.fast[S.answers % COPY.fast.length]}`); (S._told ||= []).push(fast.id); }
     if (slow && !S._told?.includes(slow.id)) { tells.push(`${slow.what} took you ${fmtS(slow.ms)}. ${COPY.slow[S.answers % COPY.slow.length]}`); (S._told ||= []).push(slow.id); }
-    return { lines: lines.slice(0, 4), tells: tells.slice(0, 2), top: topAreas(S, 6), pct: pct(S), guesses: { ...S.guesses } };
+    // Dec 9: the same reading as rows, each with the answers behind it. The page draws the rows; `lines` stays as it
+    // was (the saved profile carries it).
+    const rows = lines.slice(0, 4).map(text => ({ text })), bc = t => because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 });
+    const withFrom = (text, from) => (from.length ? { text, from } : { text });
+    if (n === 1) {
+      // a first read: the two things that show most, each with what showed it
+      const first = firstTraits(S).map((t, i) => withFrom(i ? `And ${t.you}.` : `You’re ${t.you}.`, bc(t)));
+      if (!first.length && S.est.age?.confirmed) first.push({ text: `Born in ${AGE_LABEL[S.est.age.value]}. That one I got from a few taps.` });
+      rows.splice(0, tr.length ? 1 : 0, ...first);
+      // (the clock line doesn't say "night owl" a second time when the first line just did)
+      if (first.some(r => r.text.includes('night owl'))) for (const r of rows) r.text = r.text.replace(' Night owl, noted.', '');
+    } else if (n === 2) {
+      // the parts of life that stand out for them (above where people usually are), not the ones everyone has
+      const st = standouts(S, 3);
+      if (st.length >= 2) rows.splice(0, 1, withFrom(`What stands out so far: ${listAnd(st.map(x => lower(x.name)))}.`, st.map(x => because(S, { a: x.k }, 1)[0]).filter(Boolean)));
+    } else if (n === 3) {
+      // what they lit up for first, then who they are through all of it
+      const i = rows.findIndex(r => r.text.startsWith('You lit up')); if (i > 0) rows.unshift(...rows.splice(i, 1));
+      impression(S); const told = S._imp?.told || [], t = tr.find(x => !told.includes(x.k));   // not what the first reading already said
+      if (t && rows.length < 4) rows.splice(Math.min(rows.length, 2), 0, withFrom(`And through all of it, you’re ${t.you}.`, bc(t)));
+    }
+    const after = n <= 3 ? COPY.chapters.find(x => x.n === n + 1) : null;
+    return { lines: lines.slice(0, 4), rows: rows.slice(0, 4), tells: tells.slice(0, 2), top: topAreas(S, 6), stand: standouts(S, 3), next: after ? { n: after.n, title: after.title, sub: after.sub } : null,
+      pct: pct(S), guesses: { ...S.guesses } };
+  }
+  const listAnd = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1));
+  const lower = name => name.split(' ').map(w => (w === w.toUpperCase() ? w : w.toLowerCase())).join(' ');   // "Live TV" → "live TV"
+
+  // the parts of life answers have touched that sit furthest above where people usually are
+  function standouts(S, n = 3) {
+    return AREAS.map(a => ({ k: a.k, name: a.name, miss: a.miss, g: a.g, lift: (mean(S, a.k) - a.prior) / Math.max(.15, 1 - a.prior), conf: 1 - varA(S, a.k) / var0(a.k) }))
+      .filter(x => x.conf >= EVIDENCE && x.lift >= .12 && !NO_GUESS.has(x.k)).sort((p, q) => q.lift - p.lift).slice(0, n);   // (dating and health are never said out loud)
+  }
+  // Dec 9: the reveal opens as a short story before the map: what I called before they told me, and what gave them
+  // away. Read from the state a replay rebuilds (the guesses that landed, the beliefs, the receipts); nothing is stored.
+  const SAY_W = { age: 10, trait: 9, top: 8, app: 7, item: 7, arch: 6, area: 6, home: 5, edu: 4, budget: 4, not: 3, noapp: 2 };
+  function sayGuess(S, id) {
+    const p = id.split(':'), kind = p[0] === 'top' ? 'top' : p[1], subj = p.slice(2).join(':');
+    if (kind === 'top') { const a = APP.get(p[2]); return a && TOP_NOUN[p[1]] ? { kind, text: `Go-to ${TOP_NOUN[p[1]]}: ${a.n}`, img: 'app/' + a.k } : null; }
+    if (kind === 'age') return AGE_LABEL[subj] ? { kind, text: `Born in ${AGE_LABEL[subj]}`, img: bank.guessArt?.age } : null;
+    if (kind === 'home') { const h = HOME[subj]; return h ? { kind, text: `Home: ${cap(h[1].replace(/^the /, ''))}`, img: bank.guessArt?.home } : null; }
+    if (kind === 'app' || kind === 'noapp') { const a = APP.get(subj); return a ? { kind, text: kind === 'app' ? `${a.n} on your phone` : `No ${a.n} on your phone`, img: 'app/' + a.k } : null; }
+    if (kind === 'item' || kind === 'not') { const it = ITEM.get(subj); return it ? { kind, text: kind === 'item' ? `Into ${it.n}` : `Not into ${it.n}`, img: it.img } : null; }
+    if (kind === 'trait') { const t = TR.get(subj.slice(0, -1)), hi = subj.endsWith('+'); return t ? { kind, text: hi ? t.hi : t.lo, img: bank.traitArt?.[t.k]?.[hi ? 0 : 1] } : null; }
+    if (kind === 'area') { const A = AREA.get(subj); return A ? { kind, text: `Big on ${A.miss}`, img: 'glyph/' + A.g } : null; }
+    if (kind === 'edu') return { kind, text: 'Went to college', img: bank.guessArt?.edu };
+    if (kind === 'budget') return { kind, text: `Money style: ${budgetBand(S).label.toLowerCase()}`, img: bank.guessArt?.budget };
+    if (kind === 'arch') { const a = bank.archetypes.find(x => x.k === subj); return a ? { kind, text: a.name, img: bank.guessArt?.arch } : null; }
+    return null;
+  }
+  function story(S) {
+    const sc = { me: S.guesses.hits + S.calls.h, you: S.guesses.misses + S.calls.n - S.calls.h };
+    // the best of what landed: one of each kind first, the bolder kinds first
+    const all = S.guesses.log.filter(g => g.o === 'hit').map(g => sayGuess(S, g.s)).filter(Boolean).sort((a, b) => SAY_W[b.kind] - SAY_W[a.kind]);
+    const hits = [], kinds = new Set();
+    for (const h of all) if (!kinds.has(h.kind) && hits.length < 4) { kinds.add(h.kind); hits.push(h); }
+    for (const h of all) if (!hits.includes(h) && hits.length < 4) hits.push(h);
+    // who they are, with the answers that showed it: the clearest traits that have receipts (two answers behind one
+    // say more than a single tap, so those come first), then the parts of life that stand out, up to three in all
+    const gave = bank.traits.map(t => traitView(S, t.k)).filter(t => Math.abs(t.m) > .3)
+      .map(t => ({ k: t.k, m: Math.abs(t.m), label: t.label, you: t.you, img: bank.traitArt?.[t.k]?.[t.m >= 0 ? 0 : 1] || null, from: because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 }, 3) })).filter(t => t.from.length)
+      .sort((a, b) => (b.from.length > 1) - (a.from.length > 1) || b.m - a.m).slice(0, 3).map(({ m, ...t }) => t);
+    for (const a of standouts(S, 5)) { if (gave.length >= 3) break; const from = because(S, { a: a.k }, 3).filter(l => !gave.some(g => g.from.includes(l))); if (from.length >= 2) gave.push({ k: 'area:' + a.k, label: a.name, you: null, img: 'glyph/' + a.g, from }); }
+    return { score: sc, calls: { n: S.calls.n, h: S.calls.h }, guesses: { made: S.guesses.made, hits: S.guesses.hits }, hits, gave };
   }
   function contrasts(S) {
     const out = [], T = k => S.T[k][0];
@@ -1728,12 +1971,12 @@ export function createEngine(bank) {
 
   return {
     session, next: nextOuter, answer, status, profile, memories, tastebud, review, replay, toLog, cardFor, undo, canUndo,
-    predictApp, predictItem, agePost: S => agePost(S), mean, archetype, budgetBand, readingFor, impression,
+    predictApp, predictItem, agePost: S => agePost(S), mean, archetype, budgetBand, readingFor, impression, story,
     callOf: (S, id) => callOf(S, C.get(id)),   // for tests: the sealed call on a bank card right now
     leanOf: (S, id) => callOf(S, C.get(id), .5),   // the daily call: it always commits, however thin the odds
     firstPick,
     guessCands: S => guessCands(S),   // for tests: the guesses it could make right now, best first
-    debug: { trioCard: S => trioCard(S), segInfo: S => segInfo(S), pendingFollow: S => pendingFollow(S), near: S => guessCands(S, { near: true }) },   // for tests
+    debug: { trioCard: S => trioCard(S), segInfo: S => segInfo(S), pendingFollow: S => pendingFollow(S), near: S => guessCands(S, { near: true }), value: (S, id) => cardValue(S, C.get(id)), lean: (S, id) => sideLean(S, C.get(id)), receipts: S => receipts(S) },   // for tests
     areas: AREAS, apps: APP, items: ITEM, version: bank.v,
   };
 }

@@ -3,7 +3,7 @@
 // or sign in and it joins the map already there) → the Neocast app saves it and opens the map. "Save & start" works
 // at any point; after the core it goes on forever (infinite mode), with a small reward for ten answers a day.
 // Progress lives in this browser (localStorage) until it's saved; a link from the app (#continue=…) picks it up again.
-import { createEngine } from './engine.mjs?v=683ef4a8';
+import { createEngine } from './engine.mjs?v=22b9b605';
 import { drawCard, openSheet, count } from './kit.mjs?v=042d5d4f';
 
 const doc = document.documentElement, motion = doc.classList.contains('motion');
@@ -365,7 +365,7 @@ function meter(p) {
 }
 function laneChip(area) {
   const chip = $('[data-lane]'); if (!chip) return;
-  if (!area) { chip.classList.remove('on'); return; }
+  if (!area) { chip.classList.remove('on'); chip.replaceChildren(); return; }   // empty, it takes no room (it used to push Undo off a phone's screen)
   const a = E.areas.find(x => x.k === area); if (!a) return;
   chip.replaceChildren(pic('glyph/' + a.g, 'gly'), el('span', null, a.name)); chip.classList.add('on');
 }
@@ -437,11 +437,14 @@ function fit(box = stage.firstElementChild) {
   if (box.classList.contains('pl-finish')) return;
   // the readings and the reveal are results, not questions: their display lines stay as they are; a computer scales the
   // whole screen down if it must; on a phone the reveal (a long ranking) just scrolls
-  const result = box.matches('.pl-reveal,.pl-rd,.pl-reward');
+  const result = box.matches('.pl-reveal,.pl-rd,.pl-reward,.pl-rv');
   if (phone && box.classList.contains('pl-reveal')) return;
   const room = () => stageWrap.clientHeight - stage.offsetTop - parseFloat(getComputedStyle(stage).paddingTop) - (phone ? 18 : 26);
   const need = () => box.offsetHeight;
   for (let lv = 1; lv <= 3 && !result && need() > room(); lv++) { box.dataset.fit = lv; if (phone && lv >= 2) document.body.classList.add('pl-tight'); }
+  // Dec 9: a reading (or a beat of the reveal) that runs past a phone's screen folds the map band first, so its
+  // button stays in reach, and only then gets smaller
+  if (phone && result && need() > room()) document.body.classList.add('pl-tight');
   const n = need(), r = room();
   if (n > r) box.style.zoom = String(Math.max(phone ? .84 : .62, Math.floor(r / n * 995) / 1000));
 }
@@ -449,9 +452,14 @@ let fitT = 0;
 addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(() => fit(), 140); });
 // a screen's own buttons (and its timer) move on once, however many times they fire
 function advance() { if (busy) return; busy = true; step(); }
+// Dec 9: a reading ends on what comes next ("Next · chapter 2 of 5: Your world."), so the chapter it leads into starts
+// on its first card, without a title screen of its own (three title screens fewer on the way to the reveal)
+let skipTitle = false;
 function step() {
   const s = E.next(S);
   saveLocal();
+  if (s.kind === 'chapter' && skipTitle && s.n >= 2 && s.n <= 4) { skipTitle = false; updateMap(); return step(); }
+  skipTitle = false;
   if (s.kind === 'chapter') return showChapter(s);
   if (s.kind === 'reading') return showReading(s);
   if (s.kind === 'reveal' || s.kind === 'end') return showReveal(s.kind === 'end');
@@ -539,9 +547,12 @@ async function thinking(card) {
   if (card?.tries?.i === 1) return roundTitle('Three tries.', 'Can I guess your go-to in three?', 'top');
   if (card?.type === 'trio') return roundTitle('Spot my mistake.', 'Three guesses at once. One might be wrong.', 'trio');
   if (card?.tries) return;
+  // Dec 9: inside a streak the next guess comes straight away (the beat before each one added up to half a minute a
+  // game); the first guess and the bold ones keep the full beat
+  if (card?.streak?.i > 1) { sfx('think', { vol: .6 }); return; }
   panel.classList.add('thinking'); if (map) map.nudge = true; sfx('think');
   await swap(b => { const h = el('div', 'pl-hmm'); h.append(el('span', 'orb'), el('p', null, card?.opening ? 'Okay. I think I know.' : 'Hmm… let me guess.')); b.append(h); });
-  await sleep(1000);
+  await sleep(card?.opening || card?.tier ? 1000 : 650);
   panel.classList.remove('thinking'); if (map) map.nudge = false;
 }
 // a round's title card: a beat that says a game is starting (Nov 19)
@@ -582,7 +593,7 @@ async function submit(card, value, t, node) {
   } else if (res.call) {
     // the sealed call flips: what I called, on the pill and on the side I picked
     const c = res.call, pill = stage.querySelector('.pl-seal'), tiles = [...stage.querySelectorAll('.tt-o')];
-    if (pill) { pill.classList.add('open', c.hit === true ? 'hit' : c.hit === false ? 'miss' : 'void'); pill.querySelector('span').textContent = c.hit == null ? c.line : c.said + (c.why ? ' ' + c.why : ''); }
+    if (pill) { pill.classList.add('open', c.hit === true ? 'hit' : c.hit === false ? 'miss' : 'void'); pill.querySelector('span').textContent = c.hit == null ? c.line : c.why && innerWidth < 900 ? c.why : c.said + (c.why ? ' ' + c.why : ''); }
     const mine = c.v ? tiles[c.v === 'l' ? 0 : 1] : null; if (mine) { mine.classList.add('called'); mine.append(el('i', 'call-tag', 'My call')); }
     if (c.hit === true) { const r = (mine || node || stage).getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); stamp(c.line, false); buzz([14, 50, 22]); }
     else if (c.hit === false) { stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 420); stamp(c.line, true); buzz(30); }
@@ -939,7 +950,10 @@ function buildGuess(b, card, t, prev) {
   const right = el('div');
   const tagRow = el('div', 'gs-tags');
   tagRow.append(el('span', 'gs-tag' + (card.tier ? ' ' + card.tier : ''), card.tag || 'My guess'));
-  if (card.streak && card.streak.n > 1) tagRow.append(el('span', 'gs-streak', `Guess streak · ${card.streak.i} of ${card.streak.n}`));
+  // the last guesses are counted out ("2 of 3": the engine knows how many are left); a streak mid-game says only how
+  // far it has come (Dec 9: "1 of 3" promised two more that didn't always come)
+  if (card.streak && card.streak.n > 1 && Math.floor(card.chapter) === 5) tagRow.append(el('span', 'gs-streak', `Last guesses · ${card.streak.i} of ${card.streak.n}`));
+  else if (card.streak && card.streak.i > 1) tagRow.append(el('span', 'gs-streak', `Guess streak · ${card.streak.i}`));
   if (card.tries) tagRow.append(el('span', 'gs-streak', `Try ${card.tries.i} of ${card.tries.n}`));
   right.append(tagRow);
   if (card.tier) g.classList.add(card.tier);
@@ -947,12 +961,21 @@ function buildGuess(b, card, t, prev) {
   const sure = el('div', 'gs-sure'), bar = el('span', 'bar'), fill = el('i'), pctN = el('b', null, card.sub || '');
   bar.append(fill); sure.append(bar, pctN); right.append(sure);
   setTimeout(() => { fill.style.width = Math.round(clamp(card.p || .7, .5, .97) * 100) + '%'; }, 120);
+  // Dec 9: the answers behind the guess, in their own words (the engine reads them back from the log)
+  if (card.because?.length) { g.classList.add('has-from'); right.append(fromChips(card.because, 'From your answers')); }
   const ans = el('div', 'ans'), row = el('div', 'ans-row'); row.style.setProperty('--n', Math.min(4, card.opts.length));
   const nodes = card.opts.map((o, i) => { const p = el('button', 'pill' + (i === 0 ? ' love' : '')); p.type = 'button'; p.append(el('span', null, o.label), el('span', 'k', String(i + 1))); p.onclick = () => submit(card, o.value, t, art); t.watch(p, o.value); row.append(p); if (prev === o.value) was(p); return p; });
   ans.append(row); right.append(ans);
   g.append(art, right); b.append(g);
   requestAnimationFrame(() => q.focus({ preventScroll: true }));
   keyOnce(k => { const i = +k; if (i >= 1 && i <= nodes.length) { nodes[i - 1].click(); return true; } });
+}
+// receipts: a quiet label and the answers as chips
+function fromChips(labels, lead) {
+  const f = el('p', 'pl-from'); f.dataset.from = '';
+  if (lead) f.append(el('span', 'k', lead));
+  labels.forEach((l, i) => { const c = el('i', null, l); c.style.setProperty('--c', i); f.append(c); });
+  return f;
 }
 function buildTrio(b, card, t, prev) {
   const tagRow = el('div', 'gs-tags'); tagRow.append(el('span', 'gs-tag', card.tag || 'Spot my mistake')); b.append(tagRow);
@@ -975,43 +998,98 @@ function buildTrio(b, card, t, prev) {
 async function showReading(r) {
   cur = null; sfx('chapter', { vol: .8 });
   mountMap(true);
+  // Dec 9: each line comes with the answers behind it ("You’re a planner." · Plan it · Save it), and the reading ends
+  // on what comes next. (A reading with lines only, from an older copy of the engine, draws as it used to.)
+  const rows = r.rows?.length ? r.rows : (r.lines || []).map(text => ({ text }));
+  if (!rows.length) rows.push({ text: 'Early days. A few more answers and I’ll have plenty to say.' });
+  const receipts = rows.some(x => x.from?.length);
+  const onward = () => { skipTitle = !!r.next; advance(); };
   const box = await swap(b => {
     b.classList.add('pl-rd');
     b.append(el('p', 'pl-eyebrow g', `So far · ${r.pct}% of you`));
     b.append(heading(['', 'That was quick.', 'Your world, mapped.', 'Now I really see you.', 'Last stretch.', '', 'Here’s what’s new.'][r.n] || 'So far.', 'pl-q'));
     const pnl = el('div', 'glass panel'); pnl.style.marginTop = '28px';
-    const ul = el('ul', 'lines'); r.lines.forEach((l, i) => { const li = el('li'); li.append(...wordsOf(l, i * 5)); ul.append(li); }); pnl.append(ul);
+    const ul = el('ul', 'lines');
+    rows.forEach((row, i) => {
+      const li = el('li'); li.append(...wordsOf(row.text, i * 5));
+      if (row.from?.length) { const f = fromChips(row.from); f.style.setProperty('--d', i * 5 + row.text.split(' ').length); li.append(f); }   // the chips land as their line finishes
+      ul.append(li);
+    });
+    pnl.append(ul);
     if (r.tells?.length) { const tl = el('div', 'tells'); r.tells.forEach(x => tl.append(el('p', null, x))); pnl.append(tl); }
-    const st = el('div', 'stamps');
-    const tr = E.profile(S).traits.filter(x => Math.abs(x.v) > .35).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 3);
-    tr.forEach(x => st.append(el('span', null, x.label)));
-    r.top.slice(0, 3).forEach(a => st.append(el('span', 'w2', a.name)));
-    pnl.append(st); b.append(pnl);
+    // the stamps name who and what when no line carries its own answers (the readings of the bonus rounds)
+    if (!receipts) {
+      const st = el('div', 'stamps');
+      const tr = E.profile(S).traits.filter(x => Math.abs(x.v) > .35).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 3);
+      tr.forEach(x => st.append(el('span', null, x.label)));
+      r.top.slice(0, 3).forEach(a => st.append(el('span', 'w2', a.name)));
+      pnl.append(st);
+    }
+    b.append(pnl);
     const sc = E.status(S).score;
     if (sc.me + sc.you) b.append(el('p', 'pl-fine', `Neocast ${sc.me}, you ${sc.you}. ${sc.you > sc.me ? 'You’re hard to read. I like that.' : sc.me >= 2 * Math.max(1, sc.you) ? 'I’m reading you well.' : 'It’s close.'}`));
     if (r.n === 1) { const ev = el('p', 'pl-sealed'); ev.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.6"/><path d="m3.8 7.2 8.2 6 8.2-6"/></svg>'; ev.append(el('span', null, 'I just sealed my first impression of you. We’ll open it at the end.')); b.append(ev); }
     // from a friend's link (Dec 9): the match shows as soon as the big picture is in, not only at the very end
     if (pal && r.n >= 2) { const pl = el('p', 'pal-line'); pl.dataset.palLine = ''; pl.append(el('b', null, palMatch(E.profile(S)).pct + '%'), el('span', null, 'alike with your friend so far. It sharpens as you go.')); b.append(pl); }
     else if (pal && r.n === 1) b.append(el('p', 'pl-fine', 'One more chapter and I can tell you how alike you and your friend are.'));
+    // what comes next: the chapter starts on its first card, so this is where it is named
+    if (r.next) { const nx = el('p', 'rd-next'); nx.dataset.next = ''; nx.append(el('b', null, `Next · chapter ${r.next.n} of 5`), el('span', null, `${r.next.title} ${r.next.sub}`)); b.append(nx); }
     const act = el('div', 'pl-actions');
-    const go = el('button', 'btn pri', 'Keep going'); go.type = 'button'; go.onclick = () => advance();
+    const go = el('button', 'btn pri', 'Keep going'); go.type = 'button'; go.onclick = onward;
     const sv = el('button', 'btn', saveText()); sv.type = 'button'; sv.onclick = () => showFinish();
     act.append(go, sv);
     if (pal && r.n >= 2) { const sb = el('button', 'btn plain', 'Send yours back'); sb.type = 'button'; sb.dataset.share = ''; sb.onclick = () => sharePal(); act.append(sb); }
     b.append(act);
   });
   updateMap(); undoButton(true);
-  keyOnce(k => { if (k === 'Enter') { advance(); return true; } });
+  keyOnce(k => { if (k === 'Enter') { onward(); return true; } });
 }
 function wordsOf(text, offset = 0) {
   return text.split(' ').flatMap((w, i, a) => { const m = el('span', 'w'), wi = el('span', 'wi', w); wi.style.setProperty('--i', i + offset); m.append(wi); return i < a.length - 1 ? [m, document.createTextNode(' ')] : [m]; });
 }
 let revealCounted = false;
-async function showReveal(ended) {
+// Dec 9: the reveal opens as two short beats before the map (one tap each): what I called before they told me, then
+// what gave them away, each trait with the answers that showed it. A game with too little to show skips a beat.
+async function beat(build) {
+  let go = null;
+  await swap(b => { b.classList.add('pl-rv'); go = build(b); });
+  updateMap(); undoButton(true);
+  await new Promise(res => {
+    const next = () => { if (busy) return; busy = true; keyHandler = null; sfx('tap2'); res(); };
+    go.onclick = next;
+    keyOnce(k => { if (k === 'Enter' || k === ' ' || k === 'ArrowRight') { next(); return true; } });
+  });
+}
+async function revealStory() {
+  const st = E.story(S), sc = st.score, n = sc.me + sc.you;
+  const gave = st.gave.length >= 2 || (st.gave.length === 1 && st.gave[0].from.length >= 2);   // one trait from one tap isn't a beat
+  const nextBtn = (b, label) => { const act = el('div', 'pl-actions'), go = el('button', 'btn pri xl', label); go.type = 'button'; go.dataset.beatNext = ''; act.append(go); b.append(act); return go; };
+  if (n >= 4 && st.hits.length >= 2) await beat(b => {
+    b.dataset.beat = 'score';
+    const won = sc.me >= sc.you;
+    b.append(el('p', 'pl-eyebrow g', 'The reading'), heading(won ? `I called ${sc.me} of ${n}.` : `You beat me, ${sc.you} to ${sc.me}.`, 'pl-q'),
+      el('p', 'pl-sub', won ? 'Before you told me. Every guess and every sealed call, counted.' : 'Hard to read. I like that. Here’s what I did get right.'));
+    const pnl = el('div', 'glass panel rv-hits');
+    st.hits.forEach((h, i) => { const row = el('div', 'rv-hit'); row.style.setProperty('--i', i); row.append(pic(h.img), el('b', null, h.text), el('i', 'ok', '✓')); pnl.append(row); });
+    b.append(pnl);
+    if (st.calls.n >= 3) b.append(el('p', 'pl-fine', `Sealed calls: ${st.calls.h} of ${st.calls.n} right.`));
+    return nextBtn(b, gave ? 'Next' : 'Show me my map');
+  });
+  if (gave) await beat(b => {
+    b.dataset.beat = 'gave';
+    b.append(el('p', 'pl-eyebrow g', 'The reading'), heading('What gave you away.', 'pl-q'));
+    const pnl = el('div', 'glass panel rv-gave');
+    st.gave.forEach((g, i) => { const row = el('div', 'rv-g'), tx = el('div'); row.style.setProperty('--i', i); tx.append(el('b', null, g.label), fromChips(g.from)); row.append(pic(g.img), tx); pnl.append(row); });
+    b.append(pnl);
+    return nextBtn(b, 'Show me my map');
+  });
+}
+async function showReveal(ended, o = {}) {
   cur = null; sfx('reveal');
   if (!revealCounted && S.coreDone) { revealCounted = true; count('game_finish', { answers: S.answers, friend: pal ? 1 : 0 }); }
   mountMap(true);
   lastLane = null;
+  if (!ended && o.story !== false && typeof E.story === 'function') { const before = S; await revealStory(); if (S !== before) return; sfx('chapter', { vol: .7 }); }
   const P = E.profile(S);
   const top = [...P.areas].sort((a, b) => b.score - a.score).slice(0, 5);
   await swap(b => {
@@ -1084,17 +1162,24 @@ async function showReveal(ended) {
       m.append(dl); side.append(m);
     }
     grid.append(rw, side); b.append(grid);
-    const act = el('div', 'pl-actions');
+    // Dec 9: on a phone the reveal is a long page and Save sat at its very end; the two actions now stay in reach at
+    // the bottom of the screen while it scrolls (a short label for the second), and Keep going follows the page
+    const act = el('div', 'pl-actions rv-act'); act.dataset.revealActions = '';
     const sv = el('button', 'btn pri xl', 'Save my map'); sv.type = 'button'; sv.onclick = () => showFinish();
     act.append(sv);
     const fine = el('p', 'pl-fine', ended ? 'You answered everything I had. Save it and the app takes it from here.' : 'Every answer sharpens your map. You can keep going now or later.');
     // compare with a friend: the link shares your type and biggest areas, nothing else
     const sh = el('button', 'btn share'); sh.type = 'button'; sh.dataset.share = ''; sh.dataset.label = pal ? 'Send yours back' : 'Compare with a friend';
-    sh.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.2"/><circle cx="16" cy="12" r="4.2"/></svg><span></span>';
-    sh.querySelector('span').textContent = sh.dataset.label; sh.querySelector('span').dataset.lbl = ''; sh.onclick = () => sharePal();
+    sh.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.2"/><circle cx="16" cy="12" r="4.2"/></svg><span class="l"></span><span class="s"></span>';   // one of the two labels shows (the short one on a phone), and that one names the button
+    sh.querySelector('.l').textContent = sh.dataset.label; sh.querySelector('.l').dataset.lbl = ''; sh.querySelector('.s').textContent = pal ? 'Send back' : 'Compare'; sh.onclick = () => sharePal();
     act.append(sh);
-    if (!ended) { const more = el('button', 'btn plain', 'Keep going'); more.type = 'button'; more.onclick = () => advance(); act.append(more); }
+    let more2 = null;
+    if (!ended) {
+      const more = el('button', 'btn plain rv-more', 'Keep going'); more.type = 'button'; more.onclick = () => advance(); act.append(more);
+      more2 = el('p', 'rv-more-m'); const m2 = el('button', 'btn plain', 'Keep going'); m2.type = 'button'; m2.onclick = () => advance(); more2.append(m2);
+    }
     b.append(act, fine, el('p', 'pl-fine pal-note', 'Comparing shares your type, your biggest areas and the score. Nothing else leaves this device.'));
+    if (more2) b.append(more2);
   });
   if (motion) { const r = panel.getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); }
   updateMap(); undoButton(true);
@@ -1238,12 +1323,12 @@ async function intro(resume) {
     const know = el('p', 'pl-know'); know.append(el('i', 'dot'), el('span', null, pal?.g
       ? `I guessed ${pal.g[0]} of ${pal.g[1]} things about your friend. All I know about you: you’re on ${mt.device}.`
       : `All I know so far: you’re on ${mt.device}, and it’s ${when} where you are.`)); b.append(know);
-    const facts = el('div', 'facts'); ['About ten minutes', 'Save and start any time', pal ? 'Compare at the end' : 'Private to your account'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
+    const facts = el('div', 'facts'); ['About five minutes', 'Save and start any time', pal ? 'Compare at the end' : 'Private to your account'].forEach(x => facts.append(el('span', null, x))); b.append(facts);
     const act = el('div', 'pl-actions');
     const go = el('button', 'btn pri xl', 'Try me'); go.type = 'button'; go.innerHTML = 'Try me<svg class="arw" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
     go.onclick = () => { window.__playT0 = performance.now(); sfx('start'); count('game_start', { friend: pal ? 1 : 0 }); advance(); };
     act.append(go); b.append(act);
-    // Dec 9: two short ways in for someone without ten minutes
+    // Dec 9: two short ways in for someone without five minutes
     if (!pal) {
       const quick = el('p', 'pl-quick'); quick.dataset.quick = ''; quick.append('Short on time?');
       for (const [href, label, cls] of [['/play/rewind/', 'Your 2026, rewound', ''], ['/play/daily/', 'Today’s call', 'q2']]) { const a = el('a', cls); a.href = href; a.append(el('i'), label); quick.append(a); }
@@ -1295,7 +1380,7 @@ async function boot() {
     S = E.session({ seed: local.seed, meta: local.meta || meta, log: local.log });
     savedCards = Math.min(S.answers, local.saved || 0); savedAtMs = local.savedAtMs || 0;
   } else S = E.session({ seed: (Math.random() * 1e9) | 0, meta });
-  window.__play = { E, get S() { return S; }, get daily() { return daily; }, step, showFinish, showReward, download, show: async id => { const c = E.cardFor(S, id); if (c) await showCard(c); return !!c; }, showReading, showReveal, showCard, undo, snd: SND, get pal() { return pal; }, palCode: () => palCode(E.profile(S)), myCard, palMatch: () => palMatch(E.profile(S)) };
+  window.__play = { E, get S() { return S; }, get daily() { return daily; }, step, showFinish, showReward, download, show: async id => { const c = E.cardFor(S, id); if (c) await showCard(c); return !!c; }, showReading, showReveal, showCard, undo, snd: SND, story: () => E.story(S), get pal() { return pal; }, palCode: () => palCode(E.profile(S)), myCard, palMatch: () => palMatch(E.profile(S)) };
   dots(0); updateMap(); mountMap(true);
   // the first chapter's pictures, ahead of time
   for (const c of bank.cards) if (c.type === 'tt') for (const o of c.opts) if (o.img && o.img.startsWith('e/')) { const i = new Image(); i.src = D.base + o.img + '.webp'; }
