@@ -783,3 +783,320 @@ html.motion .pl-rv .pl-from i{animation-delay:calc(560ms + var(--i,0) * 140ms + 
 @media (min-width:900px) and (max-width:1240px){ body.pl-scored .pl-count{display:none} }
 @media (min-width:900px) and (max-width:1040px){ body.pl-scored .pl-dots{display:none} }
 @media (max-width:899px){ body.pl-scored .pl-lane{display:none} }
+
+/* ---------- Dec 9 2026, night (Martin: "make it a lot more mobile friendly") ----------
+   The game on a phone or in a narrow window (under 900 px), scoped to the game itself (body.pl-game; the short games
+   keep their own rules). Nothing shrinks any more (play.js fitPhone). A question folds the map band to a progress
+   line under the header, so every question starts at the same height, with the sound button, the score, the
+   percentage and Undo in one strip. A screen's main button sits in a bar at the bottom of the screen, in reach of a
+   thumb, and a long card scrolls under it. Everything to tap is 44 px or more; nothing to read is under 12 px. */
+.pl-pct,.kind-m,.pl-cr-m{display:none}
+.pl-rd > .panel{margin-top:28px}
+.pl-title-go{margin-top:30px}
+@media (max-width:899px){
+  /* touch: no double-tap zoom, no tap flash, no pull-to-refresh under a swipe, no text selected by a long press */
+  html:has(.pl-game){overscroll-behavior:none}
+  .pl-game{overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+  .pl-game .pl-stage button,.pl-game .pl-stage a,.pl-game .pl-hud,.pl-game .pl-snd{-webkit-user-select:none;user-select:none}
+  .pl-game .pl{--gl:max(16px,env(safe-area-inset-left,0px));--gr:max(16px,env(safe-area-inset-right,0px))}
+
+  /* the header: everything in it is 44 px to tap */
+  .pl-game .bar{padding-left:max(var(--m),env(safe-area-inset-left,0px));padding-right:max(var(--m),env(safe-area-inset-right,0px))}
+  .pl-game .brand{display:flex;align-items:center;min-height:44px}
+  .pl-game .signin{height:44px;padding:0 8px}
+  .pl-game .pl-me{height:44px}
+  .pl-game .pl-save{height:44px;padding:0 16px;font-size:14px}
+  @media (max-width:349px){   /* the narrowest phones (a folding phone's cover screen): the logo, Sign in and Save fit */
+    .pl-game .bar{gap:8px;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+    .pl-game .signin{padding:0 4px}
+    .pl-game .pl-save{padding:0 12px}
+  }
+
+  /* the frame: the map band (open) or a progress line (folded), one strip, the card, the bar.
+     The map's canvas keeps its size while the band is folded (nothing to resize); play.js stops drawing it. */
+  .pl-game .pl,body.pl-game.pl-tight .pl{grid-template-rows:auto minmax(0,1fr)}
+  .pl-game .pl-map{height:max(120px,20vh)}
+  .pl-game .pl-map-in{inset:0 0 auto;height:max(120px,20vh)}
+  .pl-game .pl-lab{font-size:12px;letter-spacing:.06em;height:22px;line-height:22px;padding:0 9px}
+  .pl-game .pl-meter-l{font-size:12.5px}
+  body.pl-game.pl-tight .pl-map{height:4px;overflow:visible;z-index:4}
+  body.pl-game.pl-tight .pl-map::after{display:none}
+  body.pl-game.pl-tight .pl-map-in{visibility:hidden;pointer-events:none}
+  body.pl-game.pl-tight .pl-think{display:none}
+  body.pl-game.pl-tight .pl-meter{inset:0;gap:0}
+  body.pl-game.pl-tight .pl-meter-n,body.pl-game.pl-tight .pl-meter-l{display:block;position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  body.pl-game.pl-tight .pl-meter-r{padding:0;gap:0}
+  body.pl-game.pl-tight .pl-meter-b{height:4px;border-radius:0;background:rgba(24,24,24,.07)}
+  body.pl-game.pl-tight .pl-meter-b i{border-radius:0 4px 4px 0}
+  .pl-game .pl-snd{top:10px;left:var(--gl);width:40px;height:40px}
+  .pl-game .pl-snd svg{width:19px;height:19px}
+  .pl-game .pl-snd::after{content:"";position:absolute;inset:-4px}
+
+  /* the strip: sound (folded), chapter dots or the score, the percentage (folded), Undo */
+  .pl-game .pl-hud{min-height:52px;padding:0 var(--gr) 0 var(--gl);gap:8px}
+  body.pl-game.pl-tight .pl-hud{padding-left:calc(var(--gl) + 50px)}
+  body.pl-game:not(.pl-tight) .pl-stage.m-intro .pl-hud{display:none}
+  .pl-game .pl-dots{gap:5px}
+  .pl-game .pl-dots i{width:14px}
+  .pl-game .pl-dots i.on{width:24px}
+  .pl-game .pl-score{height:36px;padding:0 11px;gap:5px}
+  .pl-game .pl-score i{font-size:12px;letter-spacing:.05em}
+  .pl-game .pl-score b{font-size:15px}
+  body.pl-game.pl-tight .pl-pct{display:inline-flex;align-items:baseline;padding:.1em .04em .14em;margin:-.1em 0 -.14em;font-size:15px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;
+    background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+  .pl-game .pl-pct b{font-weight:inherit}
+  .pl-game .pl-undo{position:relative;height:40px;padding:0 13px;gap:6px;font-size:14px}
+  .pl-game .pl-undo::after{content:"";position:absolute;inset:-4px 0}
+  /* a narrow phone: Undo is its arrow (still named Undo for a screen reader); the narrowest keep the percentage to the line */
+  @media (max-width:389px){
+    .pl-game .pl-undo{width:40px;padding:0;gap:0;justify-content:center;font-size:0}   /* the word takes no room; it still names the button */
+    .pl-game .pl-undo span{font-size:17px}
+    .pl-game .pl-undo::after{inset:-4px}
+  }
+  @media (max-width:349px){ body.pl-game.pl-tight.pl-scored .pl-pct{display:none} }
+
+  /* the card fills the stage; a screen with a main action keeps it in a bar at the bottom */
+  .pl-game .pl-stage{display:flex;flex-direction:column}
+  .pl-game .pl-card{flex:1 0 auto;display:flex;flex-direction:column;width:100%;padding:8px var(--gr) calc(20px + env(safe-area-inset-bottom,0px)) var(--gl)}
+  body.pl-game:not(.pl-tight) .pl-stage.m-intro .pl-card{padding-top:14px}
+  .pl-game .pl-stage.m-barred .pl-card{padding-bottom:0}
+  .pl-game .pl-in{flex:1 0 auto;min-width:0}
+  .pl-game .pl-keys{display:none}
+  /* the card comes up and is then left alone: no fill after the end, so it keeps no transform of its own
+     (with one, a WebKit engine drew a black patch beside the card once it had landed) */
+  html.motion .pl-game .pl-in.enter{animation:pl-in-m 440ms var(--ease-expo) backwards}
+  html.motion .pl-game .pl-in.leave{animation:pl-out-m 230ms cubic-bezier(.55,0,1,.45) both}
+  /* every screen but the two long pages is a column with room above and below it. A question with room to spare
+     sits a little below the middle (three parts above, two below), so its answers are where a thumb is; a title
+     sits in the middle; a page of text starts at the top. With no room to spare everything starts at the top. */
+  .pl-game .pl-in.m-col{display:flex;flex-direction:column}
+  .pl-game .pl-in.m-col::before{content:"";flex:0 0 0}
+  .pl-game .pl-in.m-col::after{content:"";order:9;flex:1 0 0}
+  .pl-game .pl-in.m-hasbar::after{flex-basis:14px}
+  .pl-game .pl-in.pl-qc::before{flex-grow:3}
+  .pl-game .pl-in.pl-qc::after{flex-grow:2}
+  .pl-game .pl-in.pl-title::before,.pl-game .pl-in.m-col:has(> .pl-hmm)::before{flex-grow:1}
+  .pl-game .pl-in.m-col > .pl-seal,.pl-game .pl-in.m-col > .pl-why{align-self:flex-start}
+  .pl-game .m-bar{order:10;position:sticky;bottom:0;z-index:4;flex:none;align-self:stretch;display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+    margin:0 calc(-1 * var(--gr)) 0 calc(-1 * var(--gl));padding:10px var(--gr) calc(10px + env(safe-area-inset-bottom,0px)) var(--gl)}
+  .pl-game .pl-stage.m-scroll .m-bar{background:#F6F3F0;box-shadow:0 -1px 0 rgba(24,24,24,.06)}   /* solid paper: nothing a grid scrolls under it reads through */
+  .pl-game .m-bar .btn{flex:1 1 auto;min-width:0;height:54px;padding:0 16px;font-size:16.5px;white-space:nowrap}
+  .pl-game .m-bar .btn.pri{flex-grow:1.4}
+  .pl-game .m-bar .btn.plain{flex:1 0 100%;height:44px;font-size:15px}
+  .pl-game .m-bar .chip{flex:0 1 auto;min-width:0;max-width:54%;height:54px;padding:0 16px;line-height:1.15;text-align:center}
+  .pl-game .m-bar .meta{flex:none;font-size:13.5px}
+  .pl-game .pl-title{min-height:0;justify-content:flex-start}
+  .pl-game .pl-hmm{min-height:0}
+  /* a screen that would run past the fold by a few rows of pixels gives up some air instead (play.js marks it m-snug
+     when that makes it fit): the same type, the same targets, the same 8 px between them, less room around them */
+  .pl-game .pl-card:has(> .m-snug){padding-top:2px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .pl-game .pl-in.m-snug > .m-bar{padding-top:8px}
+  .pl-game .pl-in.m-snug.m-hasbar::after{flex-basis:8px}
+  .pl-game .pl-in.m-snug .pl-why,.pl-game .pl-in.m-snug .pl-seal{margin-bottom:6px}
+  .pl-game .pl-in.m-snug .pl-sub{margin-top:4px}
+  .pl-game .pl-in.m-snug .legend{margin-top:6px}
+  .pl-game .pl-in.m-snug .legend span{height:26px}
+  .pl-game .pl-in.m-snug .pl-body{margin-top:10px}
+  .pl-game .pl-in.m-snug .tl{min-height:60px;padding-top:6px;padding-bottom:5px;gap:4px}
+  .pl-game .pl-in.m-snug .tl .ic{width:34px;height:34px}
+  .pl-game .pl-in.m-snug .tl .ic.app{width:40px;height:40px}
+  .pl-game .pl-in.m-snug .op{min-height:52px;padding-top:6px;padding-bottom:6px}
+  .pl-game .pl-in.m-snug .tt-x{margin-top:10px}
+  .pl-game .pl-in.m-snug .it .ans{gap:8px;margin-top:12px}
+  .pl-game .pl-in.m-snug .ans-col .pill{min-height:50px}
+  .pl-game .pl-in.m-snug .ans-newbox{margin-top:0;padding:8px 10px 10px}
+  .pl-game .pl-in.m-snug .ans-newh{margin-bottom:6px}
+  .pl-game .pl-in.m-snug .ans-new .pill{min-height:44px}
+  .pl-game .pl-in.m-snug .gs .pl-q{margin-top:10px}
+  .pl-game .pl-in.m-snug .gs-sure{margin:8px 0 10px}
+  .pl-game .pl-in.m-snug .gs .pl-from{margin-bottom:10px}
+  .pl-game .pl-in.m-snug.pl-rd > .panel{margin-top:10px;padding:14px 16px 15px}
+  .pl-game .pl-in.m-snug.pl-rd .lines{gap:9px}
+  .pl-game .pl-in.m-snug .pl-fine,.pl-game .pl-in.m-snug .pl-sealed,.pl-game .pl-in.m-snug .rd-next{margin-top:8px}
+  .pl-game .pl-in.m-snug.pl-rv .panel{margin-top:12px;padding:10px 12px}
+  .pl-game .pl-in.m-snug .rv-hit{padding-top:7px;padding-bottom:7px}
+  .pl-game .pl-in.m-snug .rv-g{padding-top:8px;padding-bottom:8px}
+  .pl-game .pl-intro.m-noquick .pl-quick{display:none}
+  /* a card with no bar that runs past the screen fades out at the bottom until it is scrolled to its end */
+  .pl-game .pl-stage.m-below.m-fade::after{content:"";position:sticky;bottom:0;z-index:3;flex:none;display:block;height:40px;margin-top:-40px;background:linear-gradient(rgba(246,243,240,0),rgba(246,243,240,.94));pointer-events:none}
+
+  /* targets and type that were under size */
+  .pl-game .chip{min-height:46px;height:auto;padding:6px 18px;line-height:1.15}
+  .pl-game .pill.sm{min-height:46px}
+  .pl-game .pick-b{height:44px}
+  .pl-game .env-m .btn.sm{height:44px}
+  .pl-game .pl-quick a{height:44px}
+  .pl-game .fd-line a{padding:13px 0;margin:-13px 0}
+  .pl-game .pl-cr-m{display:block}
+  .pl-game .pl-cr-m a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2);font-weight:720;text-decoration:underline;text-decoration-color:rgba(24,24,24,.28);text-underline-offset:3px}
+  .pl-game .nc-sheet-x{width:44px;height:44px}
+  .pl-game .tl .bd{font-size:12px}
+  .pl-game .legend b{font-size:12px}
+  .pl-game .it-card .kind,.pl-game .it-card .cr{font-size:12px}
+  .pl-game .tt-o .call-tag{height:24px;font-size:12px;letter-spacing:.06em}
+  .pl-game .pl-from .k,.pl-game .rd-next b,.pl-game .pick-m small{font-size:12px}
+  .pl-game .pl-reveal .rv-act{margin:22px calc(-1 * var(--gr)) 0 calc(-1 * var(--gl));padding:12px var(--gr) calc(12px + env(safe-area-inset-bottom,0px)) var(--gl);background:#F6F3F0;-webkit-backdrop-filter:none;backdrop-filter:none}
+  /* the result stamp wraps instead of running off the sides */
+  .pl-game .stamp{width:max-content;max-width:calc(100vw - 32px);height:auto;min-height:54px;padding:10px 24px 10px 18px;border-radius:30px;font-size:17px;line-height:1.15;white-space:normal}
+  .pl-game .stamp .hole{flex:none}
+  .pl-game .stamp span{text-wrap:balance}
+  /* between a phone and a computer (a tablet upright, a narrow window): grids as wide as their cells allow */
+  .pl-game .tiles{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+  .pl-game .tiles.m-wide{grid-template-columns:repeat(auto-fill,minmax(124px,1fr))}   /* a word too long for a tile: wider tiles */
+}
+@keyframes pl-in-m{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes pl-out-m{to{opacity:0;transform:translateY(-14px)}}
+
+/* a phone held upright */
+@media (max-width:599px){
+  .pl-game .pl-q{font-size:clamp(24px,7vw,30px);line-height:1.08}
+  .pl-game .pl-sub{margin-top:8px;font-size:15px;line-height:1.4}
+  .pl-game .pl-eyebrow{margin-bottom:8px;font-size:12.5px}
+  .pl-game .pl-body{margin-top:16px}
+  .pl-game .pl-qrow{gap:12px;align-items:center}
+  .pl-game .pl-qrow .qa{width:48px;height:48px}
+  .pl-game .pl-count{display:none}
+
+  /* tiles: four across; a tile whose word is too long for it takes two places (play.js marks the tile) */
+  .pl-game .legend{gap:6px;margin-top:10px}
+  .pl-game .legend span{height:28px;padding:0 10px 0 5px;gap:6px;font-size:12.5px}
+  .pl-game .legend b{width:18px;height:18px}
+  .pl-game .legend .lg-w{display:none}
+  .pl-game .legend .lg-x{display:inline}
+  .pl-game .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;grid-auto-flow:dense}
+  .pl-game .tl.m-w2{grid-column:span 2}
+  @media (max-width:339px){ .pl-game .tiles{grid-template-columns:repeat(3,minmax(0,1fr))} }   /* the narrowest phones: one fewer across */
+  .pl-game .tl{min-height:72px;padding:8px 3px 7px;gap:5px;border-radius:18px}
+  .pl-game .tl .ic{width:36px;height:36px}
+  .pl-game .tl .ic.app{width:42px;height:42px}
+  .pl-game .tl span{font-size:12px;line-height:1.18}
+  .pl-game .tl .bd{right:5px;top:5px;min-width:20px;height:20px;padding:0 4px}
+
+  /* options: two across; a short list, or one with long labels, gets a full row each */
+  .pl-game .opts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .pl-game .opts.few,.pl-game .opts.m-one,.pl-game .opts.trio,.pl-game .opts:not(:has(> :nth-child(5))){grid-template-columns:minmax(0,1fr)}
+  .pl-game .op{min-height:56px;padding:8px 12px 8px 10px;gap:10px;border-radius:18px}
+  .pl-game .op .ic{width:34px;height:34px}
+  .pl-game .op span{font-size:14.5px;line-height:1.22}
+  .pl-game .opts.few .op,.pl-game .opts.m-one .op,.pl-game .opts:not(:has(> :nth-child(5))) .op{min-height:60px;padding:9px 16px 9px 12px;gap:12px}
+  .pl-game .opts.few .op span,.pl-game .opts.m-one .op span,.pl-game .opts:not(:has(> :nth-child(5))) .op span{font-size:16px}
+  .pl-game .trio .trio-o{font-size:16px}
+  .pl-game .trio .trio-o .ic{width:40px;height:40px}
+
+  /* this or that: two tall cards, the extra answers the width of the screen */
+  .pl-game .tt{gap:10px}
+  .pl-game .tt-o{min-height:clamp(150px,30vh,264px);padding:18px 12px 16px;gap:12px}
+  .pl-game .tt-o .ic{width:clamp(96px,13vh,120px);height:clamp(96px,13vh,120px)}
+  .pl-game .tt-o .ic.app{width:clamp(84px,11vh,104px);height:clamp(84px,11vh,104px)}
+  .pl-game .tt-o b{font-size:19px;line-height:1.15}
+  .pl-game .pl-sealedq .tt-o{min-height:clamp(140px,27vh,250px)}
+  .pl-game .tt-x{flex-wrap:wrap;gap:8px;margin-top:14px}
+  .pl-game .tt-x .chip{flex:1 1 0;min-width:max-content;min-height:48px}
+  .pl-game .duel{gap:8px}
+  .pl-game .duel .tt-o{min-height:clamp(112px,19vh,168px)}
+  .pl-game .duel .tt-o .ic{width:64px;height:64px}
+  .pl-game .duel .tt-o b{max-width:none;font-size:17px}
+  .pl-game .vs{width:40px;height:40px;font-size:14px}
+
+  /* "Be honest": the picture on top with the room a tall phone has (a shorter phone has its own rule below), then
+     the answers two across, the first on a row of its own when their number is odd */
+  .pl-game .it{row-gap:14px}
+  .pl-game .it-card{height:clamp(170px,28vh,290px);border-radius:26px;touch-action:none}   /* swiped four ways: the page never scrolls under a drag that starts on the picture */
+  .pl-game .it-card .kind,.pl-game .it-card .cr{display:none}   /* the whole card is the picture; its kind sits with the name */
+  .pl-game .it-card .ic.art{top:10px;left:10px;width:calc(100% - 20px);height:calc(100% - 20px)}
+  .pl-game .it .kind-m{display:inline-flex;height:26px;padding:0 11px;margin:0 0 8px}
+  .pl-game .it .pl-eyebrow,.pl-game .it .bolt-top{margin:0 0 6px}
+  .pl-game .it .it-name{margin:0;font-size:clamp(24px,7.4vw,32px);line-height:1.05;overflow-wrap:break-word}
+  .pl-game .it .ans{gap:10px;margin-top:16px}
+  .pl-game .ans-col{grid-template-columns:1fr 1fr;gap:8px;max-width:none}
+  .pl-game .ans-col .pill{justify-content:center;min-height:52px;padding:6px 14px}
+  .pl-game .ans-col .pill:first-child:nth-last-child(odd){grid-column:1 / -1}
+  .pl-game .ans-newbox{max-width:none;margin-top:2px;padding:10px 12px 12px;border-radius:20px}
+  .pl-game .ans-newh{margin:0 0 8px}
+  .pl-game .ans-newbox .ans-new{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .pl-game .ans-new .pill{padding:6px 12px;font-size:14px}
+  .pl-game .ans-new .pill:last-child:nth-child(odd){grid-column:1 / -1}
+  .pl-game .it.bolt .bolt-top{gap:8px;flex-wrap:wrap}
+  .pl-game .blk{max-width:none;align-items:stretch}
+  .pl-game .blk-chips{gap:8px;margin-bottom:14px}
+  .pl-game .blk .btn{height:54px}
+
+  /* a guess: the picture and its tags on one row, the claim under them, the answers two across */
+  .pl-game .gs{grid-template-columns:auto minmax(0,1fr);column-gap:14px;row-gap:0;align-items:center}
+  .pl-game .gs > div:last-child{display:contents}
+  .pl-game .gs-art{grid-column:1;grid-row:1;width:clamp(84px,min(27vw,16vh),140px);border-radius:24px}
+  .pl-game .gs-tags{grid-column:2;grid-row:1;margin:0}
+  .pl-game .gs .pl-q{grid-column:1 / -1;margin-top:14px}
+  .pl-game .gs-sure{grid-column:1 / -1;margin:12px 0 16px}
+  .pl-game .gs.has-from .gs-sure{margin-bottom:12px}
+  .pl-game .gs-sure{flex-wrap:wrap;gap:8px 12px}   /* a long line under the bar (a type's own line) takes a row of its own */
+  .pl-game .gs-sure .bar{flex:1 1 150px}
+  .pl-game .gs .pl-from,.pl-game .gs .ans{grid-column:1 / -1}
+  .pl-game .gs .ans-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .pl-game .gs .ans-row .pill{min-height:52px;padding:6px 12px;white-space:normal}
+  .pl-game .gs .ans-row .pill:first-child:nth-last-child(odd){grid-column:1 / -1}
+
+  /* readings, the reveal's beats, titles, the welcome */
+  .pl-game .pl-rd > .panel{margin-top:16px;padding:18px 18px 20px;border-radius:28px}
+  .pl-game .pl-rd .lines{gap:12px}
+  .pl-game .pl-rd .lines li{font-size:19px}
+  .pl-game .pl-fine{font-size:13px}
+  .pl-game .pl-sealed{margin-top:12px;font-size:13.5px}
+  .pl-game .rd-next{margin-top:12px;font-size:14px}
+  .pl-game .pl-title h2{font-size:clamp(40px,12vw,56px)}
+  .pl-game .pl-title p{margin-top:12px;font-size:17px}
+  .pl-game .pl-title .n{margin-bottom:12px;font-size:13px}
+  .pl-game .pl-intro h1,.pl-game .pl-intro h2{font-size:clamp(40px,12.2vw,56px)}
+  .pl-game .pl-intro .lead{max-width:none;margin-top:12px;font-size:17px}
+  .pl-game .pl-know{margin-top:10px;font-size:14px}
+  .pl-game .pl-intro .facts{gap:6px;margin-top:14px}
+  .pl-game .pl-intro .facts span{height:32px;padding:0 12px;font-size:13px}
+  @media (max-width:389px){ .pl-game .pl-intro .facts span{padding:0 11px} .pl-game .pl-intro .facts span::before{display:none} }   /* two to a row on a narrow phone */
+  .pl-game .pl-quick{margin-top:12px}
+  .pl-game .pl-reward .bud{width:132px;height:132px;margin-bottom:12px}
+
+  /* the save screen: its choices the width of the screen */
+  .pl-game .pl-finish .pl-actions{flex-direction:column;align-items:stretch;gap:10px;margin-top:20px}
+  .pl-game .pl-finish .pl-actions .btn{width:100%;height:56px;font-size:17px}
+  .pl-game .pl-finish .pl-actions .btn.plain{height:46px;font-size:15.5px}
+}
+/* a phone with less height (most phones with the browser's bars showing): the picture is a cover beside the name */
+@media (max-width:599px) and (max-height:699px){
+  .pl-game .it{grid-template-columns:clamp(96px,28vw,124px) minmax(0,1fr);grid-template-rows:1fr auto auto auto 1fr;column-gap:16px;row-gap:0;align-items:start}
+  .pl-game .it > div:last-child{display:contents}
+  .pl-game .it-card{grid-column:1;grid-row:1 / 6;align-self:center;width:100%;height:auto;aspect-ratio:3/4;border-radius:20px}
+  .pl-game .it-card .ic.art{top:7px;left:7px;width:calc(100% - 14px);height:calc(100% - 14px)}
+  .pl-game .it .kind-m{grid-column:2;grid-row:2;justify-self:start}
+  .pl-game .it .pl-eyebrow,.pl-game .it .bolt-top{grid-column:2;grid-row:3}
+  .pl-game .it .it-name{grid-column:2;grid-row:4;font-size:clamp(24px,7.2vw,30px)}
+  .pl-game .it .ans{grid-column:1 / -1;grid-row:6;margin-top:18px}
+}
+/* a tablet upright or a narrow window: the bar's buttons keep their own width */
+@media (min-width:600px) and (max-width:899px){
+  .pl-game .m-bar .btn,.pl-game .m-bar .btn.pri{flex:0 1 auto;min-width:200px}
+  .pl-game .m-bar .btn.plain{flex:0 1 auto;min-width:0;height:54px}
+  .pl-game .m-bar .chip{max-width:none}
+  .pl-game .duel{grid-template-columns:1fr auto 1fr;gap:14px}   /* room for the two side by side again */
+}
+/* a phone on its side: a slimmer header and bar, the picture beside the answers */
+@media (max-width:899px) and (max-height:479px){
+  .pl-game{--bar:48px}
+  .pl-game .m-bar{padding-top:8px;padding-bottom:calc(7px + env(safe-area-inset-bottom,0px))}
+  .pl-game .m-bar .btn,.pl-game .m-bar .chip{height:46px}
+  .pl-game .m-bar .btn.pri{flex:1.4 1 auto}   /* either thumb reaches it */
+  .pl-game .pl-q{font-size:26px}
+  .pl-game .pl-body{margin-top:16px}
+  .pl-game .tiles{grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+  .pl-game .tl{min-height:78px;padding:10px 4px 8px;gap:6px}
+  .pl-game .tl .ic{width:36px;height:36px}
+  .pl-game .opts{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+  .pl-game .op{min-height:54px}
+  .pl-game .tt-o,.pl-game .duel .tt-o{min-height:128px;padding:14px 12px}
+  .pl-game .tt-x{margin-top:12px}
+  .pl-game .it{grid-template-columns:minmax(110px,20vw) minmax(0,1fr);gap:20px;align-items:start}
+  .pl-game .it-card{aspect-ratio:3/4;height:auto}
+  .pl-game .gs{grid-template-columns:auto minmax(0,1fr);align-items:start}
+  .pl-game .gs-art{width:112px}
+  .pl-game .ans-col{grid-template-columns:1fr 1fr;max-width:none}
+  .pl-game .ans-col .pill{justify-content:center}
+}

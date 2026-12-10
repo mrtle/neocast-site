@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/assets/site.css">
 <link rel="stylesheet" href="/assets/play/play.css">
 </head>
-<body class="play">
+<body class="play pl-game">
 <header class="bar solid" data-bar>
   <a class="brand" href="/" aria-label="Neocast home">
     <img src="/assets/brand/neocast-lockup-black.svg" alt="Neocast" width="1780" height="285">
@@ -58,6 +58,8 @@
       <span class="pl-lane" data-lane aria-live="polite"></span>
       <!-- Nov 26 2026: the duel. Everything the game guessed or called, right against wrong -->
       <span class="pl-score" data-score hidden aria-live="polite"><i>Neocast</i><b data-score-me>0</b><span class="sep" aria-hidden="true"></span><b data-score-you>0</b><i>You</i></span>
+      <!-- Dec 9 2026 (phones): while a question is up the map band is a progress line, and the number sits here -->
+      <span class="pl-pct" aria-hidden="true"><b data-pct2>0</b>%</span>
       <button class="pl-undo" type="button" data-undo hidden><span aria-hidden="true">↶</span> Undo</button>
       <span class="pl-count" data-count></span>
     </div>

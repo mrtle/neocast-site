@@ -290,6 +290,14 @@ async function mountMap(withApps = true) {
   });
   map.frame = { top: innerWidth < 900 ? 12 : 64, bottom: host.clientHeight - 64 };   // room for the sound button at the top left
   window.__playMap = map;
+  mapResting = false; restMap();
+}
+// on a phone the map band is folded to a progress line while a question is up: nothing to see, so nothing is drawn
+let mapResting = false;
+function restMap() {
+  const rest = innerWidth < 900 && document.body.classList.contains('pl-tight');
+  if (map && rest !== mapResting) map.paused = rest;
+  mapResting = rest;
 }
 const labs = new Map();
 const labOn = k => +!!labs.get(k)?.classList.contains('on'); // labels already showing keep their place (no flicker)
@@ -357,11 +365,12 @@ function scoreboard(sc) {
 const buzz = p => { try { navigator.vibrate?.(p); } catch (e) {} };
 let shownPct = 0;
 function meter(p) {
-  const n = $('[data-pct]'), b = $('[data-meterbar]'); if (!n) return;
+  const n = $('[data-pct]'), n2 = $('[data-pct2]'), b = $('[data-meterbar]'); if (!n) return;
   b.style.width = p + '%';
+  const put = v => { n.textContent = v; if (n2) n2.textContent = v; };
   const from = shownPct, t0 = performance.now(); shownPct = p;
-  if (!motion) { n.textContent = p; return; }
-  (function roll(now) { const k = clamp((now - t0) / 560), e = 1 - Math.pow(1 - k, 3); n.textContent = Math.round(from + (p - from) * e); if (k < 1) requestAnimationFrame(roll); })(t0);
+  if (!motion) { put(p); return; }
+  (function roll(now) { const k = clamp((now - t0) / 560), e = 1 - Math.pow(1 - k, 3); put(Math.round(from + (p - from) * e)); if (k < 1) requestAnimationFrame(roll); })(t0);
 }
 function laneChip(area) {
   const chip = $('[data-lane]'); if (!chip) return;
@@ -420,36 +429,82 @@ async function swap(build) {
   stage.replaceChildren();
   stage.append(box);
   fit(box);
-  stageWrap.scrollTop = 0; stageWrap.classList.remove('scrolled');
+  stageWrap.scrollTop = 0; stageWrap.classList.remove('scrolled'); moreBelow();
   busy = false;
   return box;
 }
 // Martin, Nov 5 2026: questions fit the screen ("web def shouldn't need any scrolling"). A card that runs past the
 // stage tightens step by step (data-fit 1–3: a smaller heading, denser tiles and options, the keyboard hint and a
 // repeated instruction dropped); on a computer, if it still doesn't fit, the whole card scales down until it does.
-// Phones tighten the same way and fold the map band (pl-tight), so they scroll as little as possible.
+// Phones and narrow windows have their own rule (fitPhone, below): nothing shrinks there.
 // The save-and-review screen is a list that can be long, so it keeps its own scrolling.
 function fit(box = stage.firstElementChild) {
   if (!box || !box.isConnected) return;
   box.removeAttribute('data-fit'); box.style.zoom = '';
-  const phone = innerWidth < 900;
-  document.body.classList.remove('pl-tight');
+  if (innerWidth < 900) return fitPhone(box);
+  document.body.classList.remove('pl-tight'); restMap();
   if (box.classList.contains('pl-finish')) return;
-  // the readings and the reveal are results, not questions: their display lines stay as they are; a computer scales the
-  // whole screen down if it must; on a phone the reveal (a long ranking) just scrolls
+  // the readings and the reveal are results, not questions: their display lines stay as they are; the whole screen
+  // scales down if it must
   const result = box.matches('.pl-reveal,.pl-rd,.pl-reward,.pl-rv');
-  if (phone && box.classList.contains('pl-reveal')) return;
-  const room = () => stageWrap.clientHeight - stage.offsetTop - parseFloat(getComputedStyle(stage).paddingTop) - (phone ? 18 : 26);
+  const room = () => stageWrap.clientHeight - stage.offsetTop - parseFloat(getComputedStyle(stage).paddingTop) - 26;
   const need = () => box.offsetHeight;
-  for (let lv = 1; lv <= 3 && !result && need() > room(); lv++) { box.dataset.fit = lv; if (phone && lv >= 2) document.body.classList.add('pl-tight'); }
-  // Dec 9: a reading (or a beat of the reveal) that runs past a phone's screen folds the map band first, so its
-  // button stays in reach, and only then gets smaller
-  if (phone && result && need() > room()) document.body.classList.add('pl-tight');
+  for (let lv = 1; lv <= 3 && !result && need() > room(); lv++) box.dataset.fit = lv;
   const n = need(), r = room();
-  if (n > r) box.style.zoom = String(Math.max(phone ? .84 : .62, Math.floor(r / n * 995) / 1000));
+  if (n > r) box.style.zoom = String(Math.max(.62, Math.floor(r / n * 995) / 1000));
+}
+// Phones (Martin, Dec 9 2026: "make it a lot more mobile friendly"). Nothing is scaled down and no type gets smaller.
+// - A question folds the map band to a progress line under the header (pl-tight), so every question starts at the
+//   same height, with the percentage, the score and Undo in one strip. The band opens for the screens that are about
+//   the map (the welcome, a chapter title, a reading, the reveal, the reward, saving), unless that would push the
+//   screen's button out of view; a reading that is still too long scrolls. A phone on its side keeps it folded.
+// - A screen's main action (Done, Keep going, Try me) sits in a bar at the bottom of the screen, in reach of a thumb
+//   (m-bar), and a long grid scrolls under it. The reveal and the save screen are long pages with their own layout.
+// - A question with room to spare sits a little below the middle of it (the stylesheet: m-col, pl-qc), so its answers
+//   are where a thumb is.
+// - Options whose labels would run past two lines get a full row each; a tile whose word is too long for it takes
+//   two places (wider than a phone, the whole grid gets wider cells).
+// - A screen that is a few rows of pixels too tall gives up some air (m-snug) rather than scroll for so little.
+// (measured on the card's frame, which never moves: scrollHeight would count a card that is still sliding in as too tall)
+const wrapBox = () => stageWrap.getBoundingClientRect();
+const cardEnd = () => stage.getBoundingClientRect().bottom - wrapBox().top + stageWrap.scrollTop;
+const overflows = () => cardEnd() > wrapBox().height + .25;
+const moreBelow = () => stageWrap.classList.toggle('m-below', stageWrap.scrollTop + wrapBox().height < cardEnd() - 12);
+function fitPhone(box) {
+  const B = document.body.classList, W = stageWrap.classList, page = box.matches('.pl-reveal,.pl-finish');
+  for (const n of box.querySelectorAll(':scope > .m-bar')) n.classList.remove('m-bar');
+  const bar = page ? null : [...box.children].filter(n => n.matches('.pl-foot,.pl-actions')).at(-1) || null;
+  if (bar) bar.classList.add('m-bar');
+  box.classList.toggle('m-col', !page); box.classList.toggle('m-hasbar', !!bar); W.toggle('m-barred', !!bar); W.toggle('m-fade', !bar && !box.classList.contains('pl-reveal'));
+  W.toggle('m-intro', box.classList.contains('pl-intro'));
+  const opts = box.querySelector('.opts');
+  // a short list with a label that would run to three lines gets a full row for each option (a long list keeps two columns)
+  if (opts) { opts.classList.remove('m-one'); if (opts.children.length <= 6 && [...opts.querySelectorAll('.op > span:not(.ic)')].some(x => x.offsetHeight > 2.6 * parseFloat(getComputedStyle(x).lineHeight))) opts.classList.add('m-one'); }
+  const tiles = box.querySelector('.tiles');
+  if (tiles) {
+    // a word too long for its tile: on a phone that tile takes two places and the grid stays four across (m-w2);
+    // on anything wider the whole grid gets wider cells (m-wide)
+    tiles.classList.remove('m-wide'); for (const t of tiles.querySelectorAll('.m-w2')) t.classList.remove('m-w2');
+    const t0 = tiles.querySelector('.tl'), cs = t0 && getComputedStyle(t0), inner = t0 ? t0.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) : 0;
+    const long = t0 ? [...tiles.querySelectorAll('.tl > span:not(.bd):not(.ic)')].filter(x => x.offsetWidth > inner + .5) : [];
+    if (long.length && innerWidth < 600) for (const x of long) x.parentElement.classList.add('m-w2');
+    else if (long.length) tiles.classList.add('m-wide');
+  }
+  const mapScreen = innerHeight >= 480 && box.matches('.pl-intro,.pl-title:not(.pl-round),.pl-rd,.pl-rv,.pl-reveal,.pl-reward,.pl-finish');
+  B.toggle('pl-tight', !mapScreen); box.classList.remove('m-noquick', 'm-snug');
+  if (!page && overflows()) {
+    // the welcome's short links give way before its map does; folded, they come back if there is room for them
+    const quick = !!box.querySelector('[data-quick]');
+    if (quick) box.classList.add('m-noquick');
+    if (mapScreen && overflows()) { B.add('pl-tight'); if (quick) { box.classList.remove('m-noquick'); if (overflows()) box.classList.add('m-noquick'); } }
+  }
+  // a few rows of pixels too tall: give up some air (the stylesheet's m-snug), if that makes it fit
+  if (!page && overflows() && cardEnd() - wrapBox().height <= 72) { box.classList.add('m-snug'); if (overflows()) box.classList.remove('m-snug'); }
+  W.toggle('m-scroll', overflows()); moreBelow(); restMap();
 }
 let fitT = 0;
 addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(() => fit(), 140); });
+addEventListener('orientationchange', () => { clearTimeout(fitT); fitT = setTimeout(() => fit(), 320); });
 // a screen's own buttons (and its timer) move on once, however many times they fire
 function advance() { if (busy) return; busy = true; step(); }
 // Dec 9: a reading ends on what comes next ("Next · chapter 2 of 5: Your world."), so the chapter it leads into starts
@@ -481,8 +536,8 @@ async function showChapter(s) {
   const box = await swap(b => {
     b.classList.add('pl-title');
     b.append(el('p', 'n', s.n <= 5 ? `Chapter ${s.n} of 5` : 'Bonus'), heading(s.title, ''), el('p', null, s.sub));
-    const go = el('button', 'btn pri', 'Let’s go'); go.style.marginTop = '30px'; go.style.alignSelf = 'flex-start';
-    go.onclick = () => { clearTimeout(t); advance(); }; b.append(go);
+    const act = el('div', 'pl-actions pl-title-go'), go = el('button', 'btn pri', 'Let’s go'); go.type = 'button';
+    go.onclick = () => { clearTimeout(t); advance(); }; act.append(go); b.append(act);
   });
   updateMap(); undoButton(true);
   const t = setTimeout(() => { if (box.isConnected) advance(); }, motion ? 2600 : 1200);
@@ -537,7 +592,7 @@ async function showCard(card, prev) {
   else if (card.bolt?.i === 1 && prev === undefined) await roundTitle('Lightning round.', 'Five quick ones. Go with your gut.', 'bolt');
   else if (card.sealed && prev === undefined && !E.status(S).calls.n) await roundTitle('Now watch this.', 'I’ll seal my call before you answer. Then we flip it.', 'arch', 'Next trick');
   else if (prev === undefined) sfx(card.type === 'tt' || card.type === 'duel' || card.vs ? 'swoosh' : 'card');   // Undo has its own sound
-  await swap(b => build(b, card, t, prev ?? null));
+  await swap(b => { b.classList.add('pl-qc'); build(b, card, t, prev ?? null); });
   cur = card;
   t.t0 = performance.now() + (motion ? 300 : 0);
   updateMap(); undoButton(true);
@@ -696,6 +751,7 @@ function buildReact(b, card, t, prev) {
   if (it.img.startsWith('art/')) { const c = credits.get(it.id); if (c) artCard.append(el('span', 'cr', `${c.provider || ''}`)); }
   const st = el('span', 'stampx'); artCard.append(st);
   const right = el('div');
+  right.append(el('span', 'gs-tag kind-m', KIND[it.kind] || 'Hot take'));   // phones: the kind beside the picture, not on it
   if (card.bolt) {
     wrap.classList.add('bolt');
     const top = el('div', 'bolt-top'); top.append(el('span', 'gs-tag bolt-tag', `Lightning round · ${card.bolt.i} of ${card.bolt.n}`));
@@ -738,7 +794,10 @@ function buildReact(b, card, t, prev) {
     }
     const lock = el('button', 'btn pri', 'Lock it in'); lock.type = 'button';
     lock.onclick = () => submit(card, picked.size ? `wish:${[...picked].join(',')}` : 'wish', t, lock);
-    box.append(chips, lock); ans.replaceChildren(box); sfx('tap2'); fit();
+    // on a phone the button goes to the card's foot, which fitPhone keeps at the bottom of the screen
+    if (innerWidth < 900) { const foot = el('div', 'pl-foot'); foot.append(lock); box.append(chips); ans.replaceChildren(box); b.querySelector(':scope > .pl-foot')?.remove(); b.append(foot); }
+    else { box.append(chips, lock); ans.replaceChildren(box); }
+    sfx('tap2'); fit();
     keyOnce(k2 => { if (k2 === 'Enter') { lock.click(); return true; } });
   }
   right.append(keys(card.bolt ? '<kbd>→</kbd> love, <kbd>←</kbd> not for me, <kbd>↓</kbd> never heard' : '<kbd>→</kbd> love, <kbd>←</kbd> not for me, or the number keys'));
@@ -1009,7 +1068,7 @@ async function showReading(r) {
     b.classList.add('pl-rd');
     b.append(el('p', 'pl-eyebrow g', `So far · ${r.pct}% of you`));
     b.append(heading(['', 'That was quick.', 'Your world, mapped.', 'Now I really see you.', 'Last stretch.', '', 'Here’s what’s new.'][r.n] || 'So far.', 'pl-q'));
-    const pnl = el('div', 'glass panel'); pnl.style.marginTop = '28px';
+    const pnl = el('div', 'glass panel');
     const ul = el('ul', 'lines');
     rows.forEach((row, i) => {
       const li = el('li'); li.append(...wordsOf(row.text, i * 5));
@@ -1183,6 +1242,7 @@ async function showReveal(ended, o = {}) {
     }
     b.append(act, fine, el('p', 'pl-fine pal-note', 'Comparing shares your type, your biggest areas and the score. Nothing else leaves this device.'));
     if (more2) b.append(more2);
+    b.append(creditsLine());
   });
   if (motion) { const r = panel.getBoundingClientRect(); rings(r.left + r.width / 2, r.top + r.height / 2); }
   updateMap(); undoButton(true);
@@ -1275,8 +1335,11 @@ async function showFinish() {
     b.append(el('p', 'pl-fine', me
       ? `You’re signed in${first ? ' as ' + first : ''}. These answers join the map on your account. You can download or forget everything any time.`
       : 'Made from your answers, nothing else. Free. Sign up with Google or email. If you already have a map, these answers join it. You can download or forget everything any time.'));
+    b.append(creditsLine());
   });
 }
+// the picture credits: a corner link on a computer; on a phone, a line at the end of the reveal and the save screen
+function creditsLine() { const p = el('p', 'pl-fine pl-cr-m'), a = el('a', null, 'Image credits'); a.href = '/play/credits.html'; p.append(a); return p; }
 function download() {
   const data = { v: 1, bank: bank.v, savedAt: new Date().toISOString(), answers: S.answers, log: E.toLog(S), profile: E.profile(S, { v2: true }) };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -1338,9 +1401,6 @@ async function intro(resume) {
       b.append(quick);
     }
   });
-  // on a phone the short links never cost the welcome its map: if they make the screen tighten, they go
-  const quick = stage.querySelector('[data-quick]');
-  if (quick && innerWidth < 900 && stage.firstElementChild?.dataset.fit) { quick.remove(); fit(); }
   keyOnce(k => { if (k === 'Enter') { stage.querySelector('.btn.pri')?.click(); return true; } });
 }
 // Are you sure? It says how many answers go, and that saved ones stay; Keep going is the default (Enter, Escape)
@@ -1393,7 +1453,7 @@ async function boot() {
   meP.then(u => { me = u; showMe(u); saveLabel(); });
   saveLabel();
   // the progress strip frosts only once something scrolls under it
-  const frost = () => stageWrap.classList.toggle('scrolled', stageWrap.scrollTop > 2);
+  const frost = () => { stageWrap.classList.toggle('scrolled', stageWrap.scrollTop > 2); moreBelow(); };
   stageWrap.addEventListener('scroll', frost, { passive: true });
   if (cont) { saveLocal(); window.__playT0 = performance.now() - (S.log.at(-1)?.at || 0); step(); return; }
   intro(S.answers ? { answers: S.answers } : null);
