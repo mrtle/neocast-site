@@ -621,6 +621,12 @@ export function createEngine(bank) {
     for (const x of [...all].sort((p, q) => Math.abs(q.w) - Math.abs(p.w))) { if (!out.includes(x.label)) out.push(x.label); if (out.length >= n) break; }
     return out;
   }
+  // the answers behind a part of life, for a line that names the part: its own name tapped on a grid ("Games" under
+  // Games) says nothing new, so it goes last and only when nothing else is there
+  function becauseArea(S, a, n = 3) {
+    const all = because(S, { a: a.k }, n + 1), own = l => l.toLowerCase() === a.name.toLowerCase(), rest = all.filter(l => !own(l));
+    return (rest.length ? rest : all).slice(0, n);
+  }
   // a thing they already named in a tap ("Drawing and painting" on the hobbies grid, then "Bet you're into Painting or
   // drawing"): the same words in another order. Guessing it would only repeat them.
   const wordsOf = s => new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !['with', 'your', 'that', 'this', 'from'].includes(w)).map(w => w.replace(/(ing|s)$/, '')));
@@ -1734,11 +1740,16 @@ export function createEngine(bank) {
     if (slow && !S._told?.includes(slow.id)) { tells.push(`${slow.what} took you ${fmtS(slow.ms)}. ${COPY.slow[S.answers % COPY.slow.length]}`); (S._told ||= []).push(slow.id); }
     // Dec 9: the same reading as rows, each with the answers behind it. The page draws the rows; `lines` stays as it
     // was (the saved profile carries it).
-    const rows = lines.slice(0, 4).map(text => ({ text })), bc = t => because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 });
-    const withFrom = (text, from) => (from.length ? { text, from } : { text });
+    // A line shows the answers behind it when there are two or more of its own: one tap behind a line is only what
+    // they just said in other words ("practical first", from "A tent"), and an answer is shown once on a screen.
+    const rows = lines.slice(0, 4).map(text => ({ text })), seen = new Set();
+    const withFrom = (text, all) => { const from = all.filter(l => !seen.has(l)).slice(0, 3); if (from.length < 2) return { text }; for (const l of from) seen.add(l); return { text, from }; };
+    const bc = t => because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 }, 6);
     if (n === 1) {
-      // a first read: the two things that show most, each with what showed it
-      const first = firstTraits(S).map((t, i) => withFrom(i ? `And ${t.you}.` : `You’re ${t.you}.`, bc(t)));
+      // a first read: the two things that show most. When only one is clear this early (three games in four), the
+      // next one is said as a maybe; a later reading can settle it.
+      const ft = firstTraits(S), first = ft.map((t, i) => withFrom(i ? `And ${t.you}.` : `You’re ${t.you}.`, bc(t)));
+      if (ft.length === 1) { const t2 = bank.traits.map(t => traitView(S, t.k)).filter(t => t.k !== ft[0].k && Math.abs(t.m) >= .15).sort((a, b) => Math.abs(b.m) - Math.abs(a.m))[0]; if (t2) first.push(withFrom(`And maybe ${t2.you}.`, bc(t2))); }
       if (!first.length && S.est.age?.confirmed) first.push({ text: `Born in ${AGE_LABEL[S.est.age.value]}. That one I got from a few taps.` });
       rows.splice(0, tr.length ? 1 : 0, ...first);
       // (the clock line doesn't say "night owl" a second time when the first line just did)
@@ -1746,7 +1757,7 @@ export function createEngine(bank) {
     } else if (n === 2) {
       // the parts of life that stand out for them (above where people usually are), not the ones everyone has
       const st = standouts(S, 3);
-      if (st.length >= 2) rows.splice(0, 1, withFrom(`What stands out so far: ${listAnd(st.map(x => lower(x.name)))}.`, st.map(x => because(S, { a: x.k }, 1)[0]).filter(Boolean)));
+      if (st.length >= 2) rows.splice(0, 1, withFrom(`What stands out so far: ${listAnd(st.map(x => lower(x.name)))}.`, st.map(x => becauseArea(S, x, 1)[0]).filter(Boolean)));
     } else if (n === 3) {
       // what they lit up for first, then who they are through all of it
       const i = rows.findIndex(r => r.text.startsWith('You lit up')); if (i > 0) rows.unshift(...rows.splice(i, 1));
@@ -1789,12 +1800,17 @@ export function createEngine(bank) {
     const hits = [], kinds = new Set();
     for (const h of all) if (!kinds.has(h.kind) && hits.length < 4) { kinds.add(h.kind); hits.push(h); }
     for (const h of all) if (!hits.includes(h) && hits.length < 4) hits.push(h);
-    // who they are, with the answers that showed it: the clearest traits that have receipts (two answers behind one
-    // say more than a single tap, so those come first), then the parts of life that stand out, up to three in all
-    const gave = bank.traits.map(t => traitView(S, t.k)).filter(t => Math.abs(t.m) > .3)
-      .map(t => ({ k: t.k, m: Math.abs(t.m), label: t.label, you: t.you, img: bank.traitArt?.[t.k]?.[t.m >= 0 ? 0 : 1] || null, from: because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 }, 3) })).filter(t => t.from.length)
-      .sort((a, b) => (b.from.length > 1) - (a.from.length > 1) || b.m - a.m).slice(0, 3).map(({ m, ...t }) => t);
-    for (const a of standouts(S, 5)) { if (gave.length >= 3) break; const from = because(S, { a: a.k }, 3).filter(l => !gave.some(g => g.from.includes(l))); if (from.length >= 2) gave.push({ k: 'area:' + a.k, label: a.name, you: null, img: 'glyph/' + a.g, from }); }
+    // who they are, with the answers that showed it, up to three rows: the clearest traits, then the parts of life
+    // that stand out. A row needs two answers of its own (an answer shows once on the screen, and one answer behind a
+    // trait is thin: "Planner", from "Plan it", is only what they told me), so a one-answer row comes in only when
+    // there would be fewer than two rows.
+    const traits = bank.traits.map(t => traitView(S, t.k)).filter(t => Math.abs(t.m) > .3).sort((a, b) => Math.abs(b.m) - Math.abs(a.m))
+      .map(t => ({ row: { k: t.k, label: t.label, you: t.you, img: bank.traitArt?.[t.k]?.[t.m >= 0 ? 0 : 1] || null }, all: because(S, { t: t.k, sign: t.m >= 0 ? 1 : -1 }, 6) }));
+    const gave = [], used = new Set(), fresh = all => all.filter(l => !used.has(l)).slice(0, 3);
+    const take = (row, from) => { gave.push({ ...row, from }); for (const l of from) used.add(l); };
+    for (const t of traits) { if (gave.length >= 3) break; const from = fresh(t.all); if (from.length >= 2) take(t.row, from); }
+    for (const a of standouts(S, 5)) { if (gave.length >= 3) break; const from = fresh(becauseArea(S, a, 6)); if (from.length >= 2) take({ k: 'area:' + a.k, label: a.name, you: null, img: 'glyph/' + a.g }, from); }
+    for (const t of traits) { if (gave.length >= 2) break; if (gave.some(g => g.k === t.row.k)) continue; const from = fresh(t.all); if (from.length) take(t.row, from.slice(0, 1)); }
     return { score: sc, calls: { n: S.calls.n, h: S.calls.h }, guesses: { made: S.guesses.made, hits: S.guesses.hits }, hits, gave };
   }
   function contrasts(S) {

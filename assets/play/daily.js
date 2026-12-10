@@ -3,7 +3,7 @@
 // are the game's own; if the life map game was played on this device its map makes the call (read only), otherwise
 // the call starts from what the device and the odds say. Everything stays in this browser.
 import { $, el, sleep, motion, tint, store, makeSound, copyText, dayOf, readMeta, count } from './kit.mjs?v=042d5d4f';
-import { createEngine } from './engine.mjs?v=22b9b605';
+import { createEngine } from './engine.mjs?v=dd6282a2';
 
 const D = JSON.parse($('#solo-data').textContent);
 const KEY = 'neocast.daily.v1', GAME = 'neocast.play.v1', DAY0 = new Date(2026, 11, 9).getTime();

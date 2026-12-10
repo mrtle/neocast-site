@@ -3,7 +3,7 @@
 // or sign in and it joins the map already there) → the Neocast app saves it and opens the map. "Save & start" works
 // at any point; after the core it goes on forever (infinite mode), with a small reward for ten answers a day.
 // Progress lives in this browser (localStorage) until it's saved; a link from the app (#continue=…) picks it up again.
-import { createEngine } from './engine.mjs?v=22b9b605';
+import { createEngine } from './engine.mjs?v=dd6282a2';
 import { drawCard, openSheet, count } from './kit.mjs?v=042d5d4f';
 
 const doc = document.documentElement, motion = doc.classList.contains('motion');
@@ -998,8 +998,9 @@ function buildTrio(b, card, t, prev) {
 async function showReading(r) {
   cur = null; sfx('chapter', { vol: .8 });
   mountMap(true);
-  // Dec 9: each line comes with the answers behind it ("You’re a planner." · Plan it · Save it), and the reading ends
-  // on what comes next. (A reading with lines only, from an older copy of the engine, draws as it used to.)
+  // Dec 9: a line comes with the answers behind it when it has two or more of its own ("You’re a planner." · Plan
+  // it · Save it), and the reading ends on what comes next. (A reading with lines only, from an older copy of the
+  // engine, draws as it used to.)
   const rows = r.rows?.length ? r.rows : (r.lines || []).map(text => ({ text }));
   if (!rows.length) rows.push({ text: 'Early days. A few more answers and I’ll have plenty to say.' });
   const receipts = rows.some(x => x.from?.length);
@@ -1017,8 +1018,10 @@ async function showReading(r) {
     });
     pnl.append(ul);
     if (r.tells?.length) { const tl = el('div', 'tells'); r.tells.forEach(x => tl.append(el('p', null, x))); pnl.append(tl); }
-    // the stamps name who and what when no line carries its own answers (the readings of the bonus rounds)
-    if (!receipts) {
+    // the stamps name who and what in the readings of the bonus rounds (and for an older copy of the engine, whose
+    // readings have no rows). The three readings on the way to the reveal say it in their lines: the area stamps
+    // there were Food, Music and Social for nearly everyone.
+    if (!receipts && (!r.rows?.length || r.n > 3)) {
       const st = el('div', 'stamps');
       const tr = E.profile(S).traits.filter(x => Math.abs(x.v) > .35).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 3);
       tr.forEach(x => st.append(el('span', null, x.label)));
